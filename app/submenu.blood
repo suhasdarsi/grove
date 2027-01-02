@@ -23,6 +23,8 @@ fn App.made_menu(mut a: App, act: Act) -> Option<Menu> {
         .TagMenu { name } => m.items = a.tag_items(name)
         .RepeatMenu { page, block } => { m.w = 190.0; m.items = a.repeat_items(page, block) }
         .ColorMenu { name } => m.items = a.color_items(name)
+        .HabitMenu { page } => { m.of = a.name(page); m.items = a.habit_items(page, false) }
+        .HabitDayMenu { page, day } => { m.of = a.name(page); m.w = 190.0; m.items = a.habit_day_items(page, day) }
         .TagOptions { page } => m.items = a.tag_option_items(page)
         .DefMenu { page, name } => { m.of = a.name(page); m.items = a.field_items(page, name) }
         .DefTypes { page, name } => { m.of = a.name(page); m.items = a.type_items(page, name) }

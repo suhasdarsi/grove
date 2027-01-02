@@ -55,4 +55,5 @@ for base icon elements. Upstream credits both sets for the collection.
 
 Drawn for Twig (not from Reicon), same 24px grid and 1.5 stroke:
 `info.svg`, `folder.svg`, `palette.svg`, `terminal.svg`, and with a 1.8 stroke, as it is
-drawn small, `arrow-up-right.svg`.
+drawn small, `arrow-up-right.svg`. `missed.svg`, the cross of a missed day, fills its grid and is
+2 thick at the 10.5 it is drawn at.

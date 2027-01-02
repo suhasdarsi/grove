@@ -47,7 +47,7 @@ const LIST: str = "list"
 // ---- what has the keys
 
 /// Whether a text, chosen blocks or something open over the window has the keys.
-fn App.holds(a: App) -> bool { a.edit is .Some(_) || a.chosen is .Some(_) || a.typing is .Some(_) || a.menu is .Some(_) || a.asking is .Some(_) }
+fn App.holds(a: App) -> bool { a.edit is .Some(_) || a.chosen is .Some(_) || a.typing is .Some(_) || a.menu is .Some(_) || a.asking is .Some(_) || a.habits.card is .Some(_) }
 
 /// Whether the ring is on the screen.
 pub fn App.ring_shown(a: App) -> bool { a.ring && a.focus is .Some(_) && !a.holds() }
@@ -89,6 +89,8 @@ fn App.put_focus(mut a: App, i: u64, part: str, nth: u64 = 0) {
     if is_text(a.rows[i]) { a.last_block = .Some((a.rows[i].page, a.rows[i].block)) }
     if a.rows[i].kind == .Deleted { a.trash_at = a.rows[i].at }
     if a.rows[i].kind == .Task { a.task_on = .Some(TaskAt { page: a.rows[i].page, block: a.rows[i].block, nth: a.rows[i].at }) }
+    if a.rows[i].kind == .HabitDays && part.starts_with("day ") { a.go_day(a.rows[i].page, (std.text.parse_u64(part[4..]) ?? 0).to_i64()) }
+    if a.rows[i].kind == .Habit { a.habits.on = a.rows[i].label.clone() }
 }
 
 /// The focus follows what is written or chosen, to stay there when that ends.
@@ -121,7 +123,7 @@ fn App.put_down(mut a: App) {
 fn exempt(h: Hit) -> bool {
     if h.off.len() > 0 || h.inner { return true }
     match h.act {
-        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .Tick { .. } | .ChangeDay { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
+        .Nothing | .Dismiss | .Row { .. } | .Fold { .. } | .Check { .. } | .Tick { .. } | .ChangeDay { .. } | .HabitMenu { .. } | .TableBar | .DropTag { .. } | .DropOption { .. } => true
         .For { id, .. } => id == "favorite"
         .Zoom { .. } => h.row != NO_ROW
         _ => false
@@ -130,6 +132,7 @@ fn exempt(h: Hit) -> bool {
 
 /// What names a control among those beside it, whatever it says now.
 fn part_id(h: Hit) -> str {
+    if h.id.len() > 0 { return h.id.clone() }
     match h.act {
         .Cmd { id } => id.clone()
         .InstallUpdate | .RestartUpdate => "update"
@@ -206,7 +209,9 @@ fn App.row_stops(a: App) -> Vec<TabStop> {
             .TableRow | .Result => if grid < out.len() { out[grid].hi = i }
             .Listed | .Choice => if last > 0 && out[last - 1].kind == .List && out[last - 1].hi + 1 == i { out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) }
             .Deleted => if last > 1 && out[last - 2].kind == .List && out[last - 2].hi + 1 == i { out[last - 2].hi = i; out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }); out.push(TabStop { kind: .Rest, lo: i, hi: i }) }
-            // The tasks are one list, whatever headings are between them.
+            // The tasks are one list, whatever headings are between them; so are the habits.
+            .Habit => { let k = last; for j in 0..last { if out[j].kind == .List { k = j } }; if k < last { out[k].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) } }
+            .HabitHead | .HabitSub | .HabitNote | .HabitKey => {}
             .Task => if last > 0 && out[last - 1].kind == .List { out[last - 1].hi = i } else { out.push(TabStop { kind: .List, lo: i, hi: i }) }
             .Gap | .PageText | .Group | .TaskDay | .TaskNote | .QueryNote | .Blank | .DefNote | .DefHead | .CardHead | .Note | .Pad => {}
             .Set => if r.buttons.len() > 0 && r.icon != "caps" { out.push(TabStop { kind: .Row, lo: i, hi: i }) }
@@ -381,7 +386,7 @@ fn App.enter_stop(mut a: App, s: TabStop, on: bool) -> bool {
             let to = s.lo
             let col: u64 = 0
             if s.kind == .Grid { for i in s.lo + 1..s.hi + 1 { if is_grid(a.rows[i].kind) { to = i; break } } }
-            for i in s.lo..s.hi + 1 { if a.rows[i].kind == .Choice && a.rows[i].open || a.rows[i].kind == .Deleted && a.rows[i].at == a.trash_at || a.task_row() == .Some(i) { to = i } }
+            for i in s.lo..s.hi + 1 { if a.rows[i].kind == .Choice && a.rows[i].open || a.rows[i].kind == .Deleted && a.rows[i].at == a.trash_at || a.task_row() == .Some(i) || a.habit_row() == .Some(i) { to = i } }
             for f in a.left_at.clone() {
                 if f.sheet != a.at || f.part != (if s.kind == .Grid { "cell" } else { "row" }) { continue }
                 for i in s.lo..s.hi + 1 { if f.row == .Some(a.row_key(a.rows[i])) { to = i; col = f.nth } }
@@ -624,6 +629,8 @@ fn App.move_focus(mut a: App, k: Key) -> bool {
         a.ring_tip = true
         return true
     }
+    if r.kind == .HabitToday && f.part.starts_with("chip ") { return a.chip_key(i, k.name) }
+    if r.kind == .HabitDays && f.part.starts_with("day ") { a.move_day(i, k.name); return true }
     if f.part == "" {
         if across {
             a.ring = true
@@ -664,8 +671,8 @@ fn App.move_focus(mut a: App, k: Key) -> bool {
             if s.kind != .List || i < s.lo || i > s.hi { continue }
             a.ring = true
             let to = if ends { if up { s.lo } else { s.hi } } else if up { std.num.max(i, s.lo + 1) - 1 } else { std.num.min(i + 1, s.hi) }
-            // Over what is between two tasks.
-            while to > s.lo && to < s.hi && (a.rows[to].kind == .TaskDay || a.rows[to].kind == .TaskNote) { to = if up { to - 1 } else { to + 1 } }
+            // Over what is between two tasks or habits.
+            while to > s.lo && to < s.hi && (a.rows[to].kind == .TaskDay || a.rows[to].kind == .TaskNote || a.rows[i].kind == .Habit && a.rows[to].kind != .Habit) { to = if up { to - 1 } else { to + 1 } }
             a.go_row(to)
             return true
         }
@@ -703,7 +710,7 @@ fn App.press_focus(mut a: App, space: bool) -> bool {
             if !space { let end = a.text_of(r.page, r.block).len(); a.edit_at(r.page, r.block, end); return true }
             if a.block(r.page, r.block).marker.len() > 0 { a.tick_task(r.page, r.block) }
         }
-        "row" => if r.kind == .Task && space { a.tick_listed(r.page, r.block) } else if r.kind == .Deleted { if !space { a.todo.push(.Restore { file: a.trash[r.at].file.clone(), name: "" }) } } else if !(r.kind == .Choice && r.open) { a.act(r.act) }
+        "row" => if r.kind == .Task && space { a.tick_listed(r.page, r.block) } else if r.kind == .Habit && space { a.tick_today(r.page) } else if r.kind == .Deleted { if !space { a.todo.push(.Restore { file: a.trash[r.at].file.clone(), name: "" }) } } else if !(r.kind == .Choice && r.open) { a.act(r.act) }
         "cell" => {
             let act = a.cell_act(i, f.nth)
             if space && r.kind != .TableHead && r.kind != .QueryHead {
@@ -714,8 +721,11 @@ fn App.press_focus(mut a: App, space: bool) -> bool {
             a.act(act)
         }
         _ => {
+            if space && r.kind == .HabitToday && f.part.starts_with("chip ") { let p = a.chip_on(a.chip_places()); a.tick_today(p); return true }
             a.show_row(i)
             for p in a.parts(f.zone, f.sheet, i) { if p.id == f.part { a.press_part(p.act); return true } }
+            // What only a screen reader goes to.
+            for h in a.frame.hits { if h.row == i && h.sheet == f.sheet && h.id.len() > 0 && h.id == f.part { let act = h.act.clone(); a.act(act); return true } }
         }
     }
     true
@@ -753,7 +763,7 @@ fn App.focus_menu(mut a: App) {
         let _ = a.menu_for(a.cell_act(i, f.nth))
         return
     }
-    if f.part == "row" { let _ = a.menu_for(r.act); return }
+    if f.part == "row" { let _ = a.menu_for(if r.kind == .Habit { Act.HabitMenu { page: r.page } } else { r.act }); return }
     a.show_row(i)
     for p in a.parts(f.zone, f.sheet, i) {
         if p.id != f.part { continue }
@@ -778,6 +788,7 @@ fn App.focus_key(mut a: App, k: Key) -> bool {
             return a.chosen_key(k)
         }
         "Up" | "Down" | "Left" | "Right" | "Home" | "End" => return k.bare() && a.move_focus(k)
+        "PageUp" | "PageDown" if k.bare() && a.ring_shown() && f.part.starts_with("day ") => return a.move_focus(k)
         "Enter" => return k.bare() && a.press_focus(false)
         "Backspace" | "Delete" if k.bare() && a.ring_shown() && f.part.starts_with("Option ") => {
             let .Some(key) = f.row else { return false }
@@ -1010,7 +1021,8 @@ fn App.focus_hit(mut a: App, k: u64) {
         a.keep_left()
         return
     }
-    if r.kind == .Listed || r.kind == .Task || r.kind == .Choice || h.act is .ChooseTrash { .. } { a.put_focus(h.row, "row"); a.keep_left(); return }
+    if r.kind == .Listed || r.kind == .Task || r.kind == .Habit || r.kind == .Choice || h.act is .ChooseTrash { .. } { a.put_focus(h.row, "row"); a.keep_left(); return }
+    if h.id.len() > 0 && r.kind == .HabitDays { if h.id.starts_with("day ") { a.put_focus(h.row, h.id) }; return }
     if exempt(h) { return }
     a.put_focus(h.row, if r.kind == .Show || r.icon == "segment" { "choice" } else { part_id(h) })
 }
@@ -1048,7 +1060,7 @@ fn App.ring_at(a: App, zone: Zone, rows: bool, late: bool = false) -> Option<Par
         }
         "cell" => { part.ring = a.cell_area(i, f.nth); part.round = 0.0; .Some(part) }
         "row" => {
-            if r.kind == .Task { part.ring = a.task_area(r); part.round = 4.0; return .Some(part) }
+            if r.kind == .Task || r.kind == .Habit { part.ring = if r.kind == .Task { a.task_area(r) } else { a.habit_area(r) }; part.round = 4.0; return .Some(part) }
             let out: f32 = if r.kind == .Listed { 10.0 } else if r.kind == .Choice { -8.0 } else { 0.0 }
             part.ring = Area { x: cx + a.gutter() - out, y: top, w: cw - 2.0 * a.gutter() + 2.0 * out, h: if r.kind == .Choice { 34.0 } else { r.h } }
             part.round = 4.0
@@ -1143,10 +1155,11 @@ fn App.settle_focus(mut a: App) {
     let from = std.num.min(f.at, a.rows.len() - 1)
     // The list of open tasks has chosen the next one itself.
     if a.screen == .Tasks && f.part == "row" && a.task_row() is .Some(i) { from = i }
+    if a.screen == .Habits && f.part == "row" && a.habit_row() is .Some(i) { from = i }
     for j in 0..a.rows.len() * 2 {
         let i = if from + j < a.rows.len() { from + j } else if j < a.rows.len() - from { continue } else { let back = j - (a.rows.len() - from); if back >= from { break }; from - 1 - back }
         let r = a.rows[i]
-        if list && !(is_text(r) || is_grid(r.kind) || r.kind == .Listed || r.kind == .Task || r.kind == .Deleted || r.kind == .Choice) { continue }
+        if list && !(is_text(r) || is_grid(r.kind) || r.kind == .Listed || r.kind == .Task || r.kind == .Habit || r.kind == .Deleted || r.kind == .Choice) { continue }
         if !list && r.kind == .Gap { continue }
         if list { a.go_row(i, f.nth) } else { a.put_focus(i, "?") }
         a.ring_row = i

@@ -1,0 +1,370 @@
+/// A habit's own page: what its days come to, a month of them that can be ticked and the last
+/// twelve, drawn between its fields and its notes; and its History, folded after them.
+namespace grove.app
+
+/// A day of the month is this wide and tall.
+const DAY_SIDE: f32 = 36.0
+const MONTH_W: f32 = 252.0
+/// From this width of the column the twelve months are beside the month.
+const YEAR_BESIDE: f32 = 554.0
+const YEAR_LINE: f32 = 19.0
+/// The head of either, and the letters of the week under the month's.
+const MONTH_HEAD: f32 = 26.0
+const WEEK_LETTERS: f32 = 22.0
+
+fn month_start(day: i64) -> i64 { let (_, _, d) = day_parts(day_iso(day)); day - d.to_i64() + 1 }
+
+fn month_after(first: i64) -> i64 { month_start(first + 31) }
+
+/// "December 2026".
+fn month_named(first: i64) -> str { let (y, m, _) = day_parts(day_iso(first)); "${MONTHS[m - 1]} $y" }
+
+/// What a habit's page shows, with its month and day worked out.
+fn App.habit_view(a: App, p: u32) -> HabitView {
+    let today = a.today_n()
+    let v = if a.habits.views.get_view(grove.core.lower(a.name(p))) is .Some(x) { x.to_owned() } else { HabitView {} }
+    if v.month == 0 || v.month > today { v.month = month_start(today) }
+    let end = std.num.min(month_after(v.month) - 1, today)
+    if v.day < v.month || v.day > end { v.day = end }
+    v
+}
+
+fn App.keep_view(mut a: App, p: u32, v: HabitView) { a.habits.views.insert(grove.core.lower(a.name(p)), v); a.stale = true }
+
+/// Shows the month of a day, the keys on the same day of it.
+fn App.show_month(mut a: App, p: u32, month: i64) {
+    let v = a.habit_view(p)
+    let first = month_start(if month == 0 { a.today_n() } else { month })
+    if first > a.today_n() || first < day_number("1900-01-01") { return }
+    let (_, _, d) = day_parts(day_iso(v.day))
+    a.go_day(p, std.num.min(first + d.to_i64() - 1, month_after(first) - 1))
+    a.tell(month_named(first), true)
+}
+
+/// Puts the month's keys on a day, in whichever month it is.
+fn App.go_day(mut a: App, p: u32, day: i64) {
+    let v = a.habit_view(p)
+    v.day = std.num.min(day, a.today_n())
+    v.month = month_start(v.day)
+    a.keep_view(p, v)
+    if a.focus.take() is .Some(f) { if f.part.starts_with("day ") { f.part = "day ${v.day}" }; a.focus = .Some(move f) }
+}
+
+/// The arrows on the month, by day and by week, and the page keys by month.
+fn App.move_day(mut a: App, i: u64, k: str) {
+    let p = a.rows[i].page
+    let v = a.habit_view(p)
+    let to = match k {
+        "Left" => v.day - 1, "Right" => v.day + 1, "Up" => v.day - 7, "Down" => v.day + 7, "Home" => v.month, "End" => month_after(v.month) - 1
+        "PageUp" => { a.show_month(p, v.month - 1); 0 }
+        _ => { a.show_month(p, month_after(v.month)); 0 }
+    }
+    a.ring = true
+    a.ring_tip = true
+    if to > 0 && (to <= a.today_n() || k == "End") { a.go_day(p, to) }
+    // The day is brought into view, where the month is taller than the window.
+    a.layout()
+    let g = a.month_geo(p)
+    let (_, y) = month_place(a.habit_view(p).day)
+    a.bring(a.rows[i].y + g.y + y * DAY_SIDE, DAY_SIDE)
+    a.clamp_scroll()
+}
+
+/// The column and the line of its month a day is in.
+fn month_place(day: i64) -> (f32, f32) {
+    let first = month_start(day)
+    let n = grove.core.week_day(first).to_i64() + day - first
+    ((n % 7).to_f32(), (n / 7).to_f32())
+}
+
+/// Opens the lines of a habit's history, or folds them away.
+fn App.fold_history(mut a: App, p: u32) {
+    a.put_down()
+    let v = a.habit_view(p)
+    v.history = !v.history
+    a.keep_view(p, v)
+}
+
+/// A line of the history is about to be shown: it is open.
+fn App.open_history(mut a: App, p: u32, b: u32) {
+    if !a.is_habit(p) { return }
+    let .Some(h) = a.doc(p).history() else { return }
+    let path = a.doc(p).path_of(b) ?? return
+    if path.len() == 0 || a.doc(p).path_of(h) != .Some([path[0]]) { return }
+    let v = a.habit_view(p)
+    if !v.history { v.history = true; a.keep_view(p, v) }
+}
+
+/// The block whose lines are shown folded after the notes; a note is not it while its words are
+/// being written.
+fn App.hidden_history(mut a: App, p: u32) -> Option<u32> {
+    let h = if a.is_habit(p) { a.doc(p).history() } else { Option<u32>.None }
+    if a.edit is .Some(e) { if e.page == p && h == .Some(e.block) { return .None } }
+    h
+}
+
+/// Whether joining a block with the one before it would take the history's name from it.
+fn App.joins_history(mut a: App, p: u32, b: u32) -> bool {
+    let .Some(h) = a.hidden_history(p) else { return false }
+    if b == h { return true }
+    let at = a.doc(p).path_of(b) ?? return false
+    let all = a.doc(p).path_of(h) ?? return false
+    at.len() == 1 && at[0] == all[0] + 1 || at.len() == 2 && at[0] == all[0] && at[1] == 0
+}
+
+// ---- rows
+
+fn App.habit_page_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let .Some((h, _)) = a.habit_at(p) else { return }
+    rows.push(Row { kind: .HabitNumbers, page: p })
+    rows.push(Row { kind: .HabitDays, page: p })
+    rows.push(Row { kind: .HabitKey, page: p, open: true })
+    if h.plan is .None { rows.push(Row { kind: .HabitNote, page: p, label: grove.core.plan_problem(h.repeat) }) }
+    for o in h.odd { rows.push(Row { kind: .HabitNote, page: p, label: "Twig cannot read “$o”" }) }
+    rows.push(Row { kind: .Gap, h: 14.0 })
+}
+
+fn App.history_rows(mut a: App, p: u32, mut rows: Vec<Row>) {
+    let .Some(h) = a.hidden_history(p) else { return }
+    let open = a.habit_view(p).history
+    rows.push(Row { kind: .HabitFold, page: p, label: "History", open, act: Act.HabitHistory { page: p } })
+    if open { a.walk_rows(p, h, 0, [], Row { kind: .Block, page: p }, mut rows) }
+}
+
+// ---- where its parts are
+
+/// Places in the row of the month and the twelve: how far down the days start, where the twelve
+/// are, how wide one of their days is, and how tall it all is.
+@derive(Copy)
+struct MonthGeo { y: f32, year_x: f32, year_y: f32, day_w: f32, name_w: f32, h: f32, side: f32 }
+
+fn App.month_geo(mut a: App, p: u32) -> MonthGeo {
+    let (_, cw) = a.column()
+    let w = cw - 2.0 * a.gutter()
+    let weekly = if a.habit_at(p) is .Some((_, r)) { r.times > 0 || r.weeks.len() > 0 } else { false }
+    let side: f32 = if weekly { 78.0 } else { 38.0 }
+    let beside = w >= YEAR_BESIDE
+    let y = 17.5 + MONTH_HEAD + WEEK_LETTERS
+    let x = if beside { MONTH_W + side } else { 0.0 }
+    let name_w = 36.0
+    for m in MONTHS { name_w = std.f32.max(name_w, a.wide(m[..3], a.look.ts.ui.weighted(600)) + 12.0) }
+    let month_h = y + 6.0 * DAY_SIDE
+    let top = if beside { 17.5 } else { month_h + 16.0 }
+    MonthGeo { y, year_x: x, year_y: top + MONTH_HEAD, day_w: std.f32.min(11.5, (w - x - name_w) / 31.0), name_w, h: std.f32.max(month_h, top + MONTH_HEAD + 12.0 * YEAR_LINE), side: std.f32.min(side, w - MONTH_W) }
+}
+
+/// The three numbers, each with how wide its column is, and where the button is: beside them, or
+/// under where they leave it no room.
+fn App.number_places(mut a: App, r: grove.core.Run) -> (Vec<(str, str, f32)>, f32, bool) {
+    let out: Vec<(str, str, f32)> = []
+    let (big, small) = (a.number_style(), a.look.ts.ui)
+    let x: f32 = 0.0
+    let (_, cw) = a.column()
+    let w = cw - 2.0 * a.gutter()
+    let b = a.icon_pill(0.0, 0.0, mark_button(r), false)
+    let gap: f32 = if w < 420.0 { 26.0 } else { 44.0 }
+    for (n, said) in [(r.cur, "in a row"), (r.best, "longest"), (r.total, if r.total == 1 { "day in all" } else { "days in all" })] {
+        out.push(("$n", said.clone(), x))
+        x += std.f32.max(a.wide("$n", big), a.wide(said, small)) + gap
+    }
+    (out, b, x - gap + 16.0 + b > w)
+}
+
+fn mark_button(r: grove.core.Run) -> Button { if r.done { Button { label: "Done today", icon: "check", act: Act.Nothing } } else { Button { label: "Mark today done", act: Act.Nothing, on: r.planned } } }
+
+fn App.numbers_h(mut a: App, p: u32) -> f32 {
+    let .Some((_, r)) = a.habit_at(p) else { return 0.0 }
+    let (_, _, under) = a.number_places(r)
+    let (_, cw) = a.column()
+    let (_, h) = a.card_words(habit_story(r), a.look.pal.text2, cw - 2.0 * a.gutter())
+    a.number_style().line + a.look.ts.ui.line + (if under { 12.0 + a.look.ts.ui.line + 8.0 } else { 0.0 }) + (if habit_story(r).len() > 0 { 12.0 + h } else { 0.0 }) + 16.0
+}
+
+// ---- drawing
+
+fn App.paint_numbers(mut a: App, row: Row, left: f32, right: f32, top: f32) {
+    let .Some((_, r)) = a.habit_at(row.page) else { return }
+    let p = a.look.pal
+    let (big, small) = (a.number_style(), a.look.ts.ui)
+    let (all, b, under) = a.number_places(r)
+    for i in 0..all.len() {
+        let (n, said, x) = all[i].clone()
+        let _ = a.say_at(left + x, top, right - left - x, n, big, if i == 0 && r.cur > 0 { p.accent } else { p.text })
+        let _ = a.say_at(left + x, top + big.line, right - left - x, said, small, p.text2)
+    }
+    let y = top + big.line + small.line
+    let h = small.line + 8.0
+    let at = if under { left } else { right - b }
+    let by = if under { y + 12.0 } else { y - h + 4.0 }
+    let button = mark_button(r)
+    button.act = Act.HabitDay { page: row.page, day: r.today, on: !r.done }
+    let _ = a.icon_pill(at, by, button, true)
+    a.frame.name_hit("Mark today", false)
+    if under { y += 12.0 + h }
+    let story = habit_story(r)
+    if story.len() == 0 { return }
+    let (said, _) = a.card_words(story, p.text2, right - left)
+    a.paint_lines(said, left, y + 12.0)
+}
+
+/// Whether the thread is drawn from a day to the next: not to a today that is still to do.
+fn thread_goes(r: grove.core.Run, d: i64) -> bool { r.joins(d) && !(d + 1 == r.today && r.planned && !r.done) }
+
+/// The long pause a day is in.
+fn in_pause(r: grove.core.Run, d: i64) -> Option<grove.core.Stretch> {
+    for q in r.pauses { if q.to - q.from > 2 && d >= q.from && d <= q.to { return .Some(q) } }
+    .None
+}
+
+fn App.paint_days(mut a: App, row: Row, left: f32, right: f32, top: f32) {
+    let page = row.page
+    let .Some((h, r)) = a.habit_at(page) else { return }
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let bold = st.weighted(600)
+    let v = a.habit_view(page)
+    let g = a.month_geo(page)
+    a.frame.rect(left, top, right - left, THREAD, p.thread)
+    let y0 = top + 17.5
+    let _ = a.say_at(left, y0 + (MONTH_HEAD - st.line) / 2.0, MONTH_W - 60.0, month_named(v.month), bold, p.text)
+    for (x, icon, to, name, key, on) in [(left + MONTH_W - 56.0, "chevron-left", v.month - 1, "Month before", "Page Up", true), (left + MONTH_W - 26.0, "chevron-right", month_after(v.month), "Month after", "Page Down", month_after(v.month) <= r.today)] {
+        let over = on && a.over(x, y0, 26.0, 26.0)
+        if over { a.frame.rect(x, y0, 26.0, 26.0, p.hover, 13.0) }
+        a.frame.icon(x + 5.0, y0 + 5.0, 16.0, icon, if !on { p.text3 } else if over { p.text } else { p.text2 })
+        if !on { continue }
+        a.frame.hit(x, y0, 26.0, 26.0, Act.HabitMonth { page, month: to }, name)
+        a.frame.name_hit(name, true)
+        a.tip(x, y0, 26.0, 26.0, name, key)
+    }
+    for d in 0..7u64 {
+        let letter = WEEKDAYS[d][..1].clone()
+        let w = a.wide(letter, st)
+        let _ = a.say_at(left + DAY_SIDE * d.to_f32() + (DAY_SIDE - w) / 2.0, y0 + MONTH_HEAD, DAY_SIDE, letter, st, p.text2)
+    }
+    a.paint_month(h, r, page, v, left, top + g.y)
+    // A short week is said at the end of its line.
+    for w in r.weeks {
+        if month_start(w.to) != v.month { continue }
+        let (_, line) = month_place(w.to)
+        let y = top + g.y + line * DAY_SIDE + DAY_SIDE / 2.0
+        a.paint_cross(left + MONTH_W + 9.0, y, 10.5)
+        let said = "${w.n} of ${w.of}"
+        if a.wide(said, st) + 18.0 <= g.side { let _ = a.say_at(left + MONTH_W + 18.0, y - st.line / 2.0 + 0.5, g.side, said, st, p.text2) }
+    }
+    let _ = a.say_at(left + g.year_x, top + g.year_y - MONTH_HEAD + (MONTH_HEAD - st.line) / 2.0, right - left - g.year_x, "Last 12 months", bold, p.text)
+    let month = month_start(r.today)
+    for k in 0..12u64 {
+        a.paint_month_line(r, page, month, month == v.month, left + g.year_x, top + g.year_y + YEAR_LINE * k.to_f32(), g)
+        month = month_start(month - 1)
+    }
+}
+
+/// The month's days, each pressed to tick it or take the tick off.
+fn App.paint_month(mut a: App, h: grove.core.Habit, r: grove.core.Run, page: u32, v: HabitView, left: f32, top: f32) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let end = month_after(v.month) - 1
+    let lines: Vec<Vec<Strand>> = [[] for _ in 0..6u64]
+    let gaps: Vec<Vec<(f32, f32)>> = [[] for _ in 0..6u64]
+    for d in v.month..end + 1 {
+        let (c, line) = month_place(d)
+        let n = line.to_u64()
+        let x = c * DAY_SIDE + DAY_SIDE / 2.0
+        let y = top + line * DAY_SIDE + DAY_SIDE / 2.0
+        let pause = in_pause(r, d)
+        let after = in_pause(r, d + 1) is .Some(_)
+        if thread_goes(r, d) && pause is .None && !after { lines[n].push(Strand { x0: x, x1: if c < 6.0 && d < end { x + DAY_SIDE } else { x + 17.0 }, done: both_kept(r, d) }) }
+        if (c == 0.0 || d == v.month) && thread_goes(r, d - 1) && pause is .None && in_pause(r, d - 1) is .None { lines[n].push(Strand { x0: x - 17.0, x1: x, done: both_kept(r, d - 1) }) }
+        let mark = r.mark(d)
+        if mark != .Some(.Kept) && mark != .Some(.Missed) { gaps[n].push((x - 11.0, x + 11.0)) }
+        // The days of a long break or pause after its first stand on one ground.
+        let rest = mark == .Some(.Gone) || (if pause is .Some(q) { d != q.from } else { false })
+        if rest {
+            let x0 = if c == 0.0 || d == v.month { x - 17.0 } else { x - 18.0 }
+            let last = c == 6.0 || d == end || !(r.mark(d + 1) == .Some(.Gone) || in_pause(r, d + 1) is .Some(_))
+            a.frame.rect(left + x0, y - 12.0, (if last { x + 17.0 } else { x + 18.0 }) - x0, 24.0, p.side_chosen)
+        }
+    }
+    for n in 0..6u64 { a.paint_strands(left, top + n.to_f32() * DAY_SIDE + DAY_SIDE / 2.0, lines[n], gaps[n]) }
+    for d in v.month..end + 1 {
+        let (c, line) = month_place(d)
+        let x = left + c * DAY_SIDE + DAY_SIDE / 2.0
+        let y = top + line * DAY_SIDE + DAY_SIDE / 2.0
+        let mark = r.mark(d)
+        let kept = mark == .Some(.Kept)
+        let today = d == r.today
+        let over = d <= r.today && a.over(x - 18.0, y - 18.0, DAY_SIDE, DAY_SIDE)
+        let first = if in_pause(r, d) is .Some(q) { d == q.from } else { true }
+        let style = if today { st.weighted(600) } else { st }
+        let number = true
+        let ink = p.text2
+        if kept { a.frame.rect(x - 13.0, y - 13.0, 26.0, 26.0, if over { p.accent.with_alpha(0.85) } else { p.accent }, 13.0); ink = p.check_ink }
+        else {
+            if over { a.frame.rect(x - 15.0, y - 15.0, 30.0, 30.0, p.hover, 15.0) }
+            if today { a.frame.rim(x - 13.0, y - 13.0, 26.0, 26.0, Ink {}, 13.0, p.thread, THREAD); ink = p.text }
+            else if mark == .Some(.Missed) { a.paint_cross(x, y, 12.5); number = false }
+            else if (mark == .Some(.Paused) || mark == .Some(.Rest)) && first { a.paint_bars(x, y, 11.0, 2.0); number = false }
+        }
+        let (_, _, n) = day_parts(day_iso(d))
+        if number { let w = a.wide("$n", style); let _ = a.say_at(x - w / 2.0, y - st.line / 2.0, DAY_SIDE, "$n", style, ink) }
+        if d > r.today { continue }
+        let word = day_word(h, r, d)
+        a.frame.hit(x - 18.0, y - 18.0, DAY_SIDE, DAY_SIDE, Act.HabitDay { page, day: d, on: !kept }, "${full_day(d)}, ${if word.len() > 0 { word } else { "not done" }}")
+        a.frame.ring(Area { x: x - 14.0, y: y - 14.0, w: 28.0, h: 28.0 }, 14.0)
+        // The month is one stop, at the day the keys are on.
+        a.frame.name_hit("day $d", d != v.day)
+        a.tip(x - 18.0, y - 18.0, DAY_SIDE, DAY_SIDE, if word.len() > 0 { "${full_day(d)}: $word" } else { full_day(d) })
+    }
+}
+
+/// One of the last twelve months, its days in a line.
+fn App.paint_month_line(mut a: App, r: grove.core.Run, page: u32, first: i64, shown: bool, x: f32, y: f32, g: MonthGeo) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let (_, m, _) = day_parts(day_iso(first))
+    let end = month_after(first) - 1
+    let w = g.name_w + 31.0 * g.day_w
+    if a.over(x, y, w, YEAR_LINE) { a.frame.rect(x - 4.0, y, w + 8.0, YEAR_LINE, p.hover, 4.0) }
+    let _ = a.say_at(x, y + (YEAR_LINE - st.line) / 2.0, g.name_w, MONTHS[m - 1][..3], if shown { st.weighted(600) } else { st }, if shown { p.text } else { p.text2 })
+    let (x0, middle) = (x + g.name_w, y + YEAR_LINE / 2.0)
+    let dot = std.f32.min(3.2, g.day_w / 2.0 - 1.4)
+    let strands: Vec<Strand> = []
+    let gaps: Vec<(f32, f32)> = []
+    let crosses: Vec<f32> = []
+    let bars: Vec<f32> = []
+    let beads: Vec<f32> = []
+    let n: u64 = 0
+    for d in first..std.num.min(end, r.today) + 1 {
+        let at = ((d - first).to_f32() + 0.5) * g.day_w
+        if d < end && thread_goes(r, d) { strands.push(Strand { x0: at, x1: at + g.day_w, done: both_kept(r, d) }) }
+        match r.mark(d) {
+            .Some(.Kept) => { beads.push(at); n += 1 }
+            .Some(.Missed) => crosses.push(at)
+            .Some(.Rest) => bars.push(at)
+            _ => {}
+        }
+    }
+    for q in r.pauses { let (lo, hi) = (std.num.max(q.from, first), std.num.min(q.to, end)); if lo <= hi { bars.push((((lo + hi) / 2 - first).to_f32() + 0.5) * g.day_w) } }
+    for s in r.weeks { for k in [3i64, 4, 2, 5, 1, 6, 0] { let d = s.from + k; if r.mark(d) == .Some(.Free) { if d >= first && d <= end { crosses.push(((d - first).to_f32() + 0.5) * g.day_w) }; break } } }
+    for c in crosses { gaps.push((c - 5.0, c + 5.0)) }
+    for b in bars { gaps.push((b - 4.5, b + 4.5)) }
+    a.paint_strands(x0, middle, strands, gaps)
+    for b in beads { a.paint_bead(x0 + b, middle, dot) }
+    for c in crosses { a.paint_cross(x0 + c, middle, std.f32.min(8.5, g.day_w)) }
+    for b in bars { a.paint_bars(x0 + b, middle, 7.5, 1.5) }
+    let said = "${MONTHS[m - 1]}, ${plural(n, "day")} done"
+    a.frame.hit(x, y, w, YEAR_LINE, Act.HabitMonth { page, month: first }, said)
+    a.frame.name_hit("month $first", true)
+    a.tip(x, y, w, YEAR_LINE, said, "", true)
+}
+
+/// What a screen reader has of the drawn parts beside their controls.
+fn App.habit_page_said(mut a: App, row: Row) -> Vec<(str, str)> {
+    let .Some((_, r)) = a.habit_at(row.page) else { return [] }
+    if row.kind == .HabitToday { return [] }
+    if row.kind == .HabitDays { return [("month", month_named(a.habit_view(row.page).month))] }
+    let out: Vec<(str, str)> = [("numbers", "${r.cur} in a row, longest ${r.best}, ${plural(r.total, "day")} in all")]
+    let story = habit_story(r)
+    if story.len() > 0 { out.push(("story", story)) }
+    out
+}

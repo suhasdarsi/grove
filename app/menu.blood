@@ -716,6 +716,8 @@ fn App.page_items(mut a: App, name: str) -> Vec<MenuItem> {
     let p = a.page_named(name)
     let day = a.g.pages[p.to_u64()].journal
     let real = a.is_real(p)
+    let habit = a.is_habit(p)
+    if habit { items = a.habit_items(p, true); let n = items.len(); items[n - 1].rule = true }
     items.push(MenuItem { label: "Add tag to page", icon: "plus", act: Act.For { name: name.clone(), id: "tagPage" } })
     if !day { items.push(MenuItem { label: "Configure supertag", icon: "hashtag", act: Act.DefinitionBeside { name: name.clone() } }) }
     items.push(MenuItem { label: if a.is_favorite(name) { "Remove from favorites" } else { "Add to favorites" }, icon: "star", act: Act.For { name: name.clone(), id: "favorite" } })
@@ -723,7 +725,7 @@ fn App.page_items(mut a: App, name: str) -> Vec<MenuItem> {
     items.push(MenuItem { label: "Copy page as Markdown", icon: "copy", act: Act.For { name: name.clone(), id: "copyPage" } })
     items.push(MenuItem { label: "Open in sidebar", icon: "panel-right", act: Act.OpenBeside { name: name.clone() } })
     if real { items.push(MenuItem { label: "Show in Finder", icon: "folder", act: Act.For { name: name.clone(), id: "revealPage" } }) }
-    if real && !day { items.push(MenuItem { label: "Delete page", icon: "trash-2", act: Act.AskTrash { name: name.clone() } }) }
+    if real && !day { items.push(MenuItem { label: "Delete page", icon: "trash-2", act: if habit { Act.HabitDo { page: p, what: "delete" } } else { Act.AskTrash { name: name.clone() } } }) }
     items
 }
 
@@ -774,6 +776,8 @@ pub fn App.about_page(mut a: App, name: str) {
 pub fn App.menu_for(mut a: App, act: Act) -> bool {
     match act {
         .OpenPage { name } => a.about_page(name)
+        .HabitDay { page, day, .. } => a.open_made(if a.screen == .Page && a.page == page { Act.HabitDayMenu { page, day } } else { Act.HabitMenu { page } })
+        .HabitMenu { .. } => a.open_made(act)
         .OpenTag { name } => a.tag_menu(name)
         .DefMenu { page, name } | .DefTypes { page, name } => a.def_menu(page, name)
         .Type { what } => { let .DefOption { page, name, option } = what else { return false }; if option.len() == 0 { return false }; a.end_typing(true); a.open_made(Act.OptionMenu { page, name: name.clone(), option: option.clone() }) }
@@ -1044,6 +1048,7 @@ pub fn App.start_typing(mut a: App, move what: What, text: str) {
 pub fn App.first_text(mut a: App, what: What) -> str {
     match what {
         .Filter => a.filter.clone()
+        .HabitName => if a.habits.card is .Some(c) { c.name.clone() } else { "" }
         .DefRename { name, .. } => name.clone()
         .BlockProp { page, block, at } => if at < a.block(page, block).props.len() { a.block(page, block).props[at].value.clone() } else { "" }
         .DefOption { option, .. } => option.clone()
@@ -1092,6 +1097,7 @@ pub fn App.typed(mut a: App) {
         .Filter => { a.filter = t.input.text.clone(); a.stale = true }
         .Find => { if a.find.take() is .Some(f) { f.query = t.input.text.clone(); a.find = .Some(move f) }; a.seek(false) }
         .Replace => { if a.find.take() is .Some(f) { f.with = t.input.text.clone(); a.find = .Some(move f) } }
+        .HabitName => a.card_named(t.input.text)
         _ => {}
     }
     if a.typing.take() is .Some(t) { t.problem = ""; a.typing = .Some(move t) }
@@ -1147,7 +1153,7 @@ fn App.typed_into(a: App, w: What) -> str {
         .NewNote { tag } => "a new ${a.name(tag)}'s title"
         .NewType { page } => "a new type of ${a.name(page)}"
         .Title { page } => "the title of ${a.name(page)}"
-        .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder => "a box"
+        .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder | .HabitName => "a box"
     }
 }
 
@@ -1228,7 +1234,7 @@ pub fn App.end_typing(mut a: App, keep: bool, enter: bool = false) {
         .Folder => if text.len() > 0 { a.todo.push(.OpenGraph { dir: text }) }
         .NewType { page } => a.add_new_type(page, text)
         // Only Enter or their button makes the note, or restores the page.
-        .Filter | .Find | .Replace | .NewNote { .. } | .RestoreAs { .. } => {}
+        .Filter | .Find | .Replace | .NewNote { .. } | .RestoreAs { .. } | .HabitName => {}
     }
 }
 
@@ -1335,6 +1341,7 @@ fn App.show_match(mut a: App) {
 
 /// Opens the folded blocks above one, below the block zoomed into.
 fn App.unfold_to(mut a: App, p: u32, b: u32) {
+    a.open_history(p, b)
     let path = a.doc(p).path_of(b) ?? return
     let from: u64 = 1
     if p == a.page && a.zoom != NONE { if a.doc(p).path_of(a.zoom) is .Some(z) { from = z.len() + 1 } }

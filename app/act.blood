@@ -51,6 +51,20 @@ pub enum Act {
     Tick { page: u32, block: u32 }
     /// Opens the calendar for a task of that list.
     ChangeDay { page: u32, block: u32 }
+    /// Ticks a day of a habit or takes the tick off, and the same for a rest day.
+    HabitDay { page: u32, day: i64, on: bool }
+    HabitRest { page: u32, day: i64 }
+    /// A habit's menu, and what its lines do by name.
+    HabitMenu { page: u32 }
+    HabitDayMenu { page: u32, day: i64 }
+    HabitDo { page: u32, what: str }
+    /// Opens the card to change a habit, or with no page to make one; and presses part of it.
+    HabitCard { page: u32 }
+    CardDo { what: str }
+    /// Shows another month of a habit: its first day, and 0 for today's.
+    HabitMonth { page: u32, month: i64 }
+    /// Opens or folds a habit's history.
+    HabitHistory { page: u32 }
     /// The repeats a task can have, and one of them as it is written.
     RepeatMenu { page: u32, block: u32 }
     PutRepeat { page: u32, block: u32, text: str }
@@ -136,7 +150,7 @@ const WINDOW: u8 = 0
 const EDITED: u8 = 1
 const BLOCKS: u8 = 2
 
-const COMMANDS: [Command; 54] = [
+const COMMANDS: [Command; 55] = [
     Command { id: "about", name: "About Twig", group: "App & window", menu: "app" }
     Command { id: "settings", name: "Settings…", group: "App & window", key: "Cmd+,", menu: "app" }
     Command { id: "shortcuts", name: "Keyboard shortcuts", group: "App & window", key: "Cmd+/", menu: "Help" }
@@ -147,6 +161,7 @@ const COMMANDS: [Command; 54] = [
     Command { id: "forward", name: "Forward", group: "Navigate", key: "Cmd+]", menu: "Go" }
     Command { id: "journals", name: "Journals", group: "Navigate", menu: "Go" }
     Command { id: "tasks", name: "Open tasks", group: "Navigate", menu: "Go" }
+    Command { id: "habits", name: "Habits", group: "Navigate", menu: "Go" }
     Command { id: "trash", name: "Trash", group: "Navigate", menu: "Go" }
     Command { id: "dayBefore", name: "The day before", group: "Navigate", menu: "Go" }
     Command { id: "dayAfter", name: "The day after", group: "Navigate", menu: "Go" }
@@ -242,6 +257,7 @@ pub fn App.run(mut a: App, id: str) {
         "previousArea" => a.step_area(false)
         "journals" => a.go(.Journal)
         "tasks" => a.go(.Tasks)
+        "habits" => a.go(.Habits)
         "trash" => a.go(.Trash)
         "dayBefore" => a.step_day(-1)
         "dayAfter" => a.step_day(1)
@@ -343,7 +359,11 @@ pub fn App.act(mut a: App, act: Act) {
             let p = page
             a.cur = p
             let made = NONE
-            let _ = a.change({ mut d => made = d.append(grove.core.ROOT, "", []); "" })
+            let past = a.hidden_history(p)
+            let _ = a.change({ mut d => made = d.append(grove.core.ROOT, "", [])
+                // A habit's history stays after the notes.
+                if past is .Some(h) { while (d.path_of(made) ?? [0])[0] > (d.path_of(h) ?? [0])[0] { let at = d.path_of(made) ?? []; if (try d.move_block(at, true)) is .Err(_) { break } } }
+                "" })
             if made == NONE { return }
             a.edit_at(p, made, 0)
         }
@@ -396,6 +416,14 @@ pub fn App.act(mut a: App, act: Act) {
         .Tick { page, block } => a.tick_listed(page, block)
         .Check { page, block } => { let _ = a.check(page, block) }
         .ChangeDay { page, block } => a.change_day(page, block)
+        .HabitDay { page, day, on } => { a.menu = .None; a.tick_habit(page, day, on) }
+        .HabitRest { page, day } => { a.menu = .None; a.rest_habit(page, day) }
+        .HabitMenu { .. } | .HabitDayMenu { .. } => a.open_made(act)
+        .HabitDo { page, what } => { a.asking = .None; a.do_habit(page, what) }
+        .HabitCard { page } => a.open_habit_card(if page == NONE { .None } else { .Some(page) })
+        .CardDo { what } => a.card_press(what)
+        .HabitMonth { page, month } => a.show_month(page, month)
+        .HabitHistory { page } => a.fold_history(page)
         .RepeatMenu { .. } => a.open_made(act)
         .PutRepeat { page, block, text } => { a.menu = .None; a.put_repeat(page, block, text) }
         .UndoMoved => a.undo_moved()
@@ -419,6 +447,12 @@ pub fn App.act(mut a: App, act: Act) {
         .Toggle { what } => match what {
             "linked" => { a.linked_closed = !a.linked_closed; a.stale = true }
             "unlinked" => { a.unlinked_open = !a.unlinked_open; a.stale = true }
+            "stopped habits" => { a.habits.open = !a.habits.open; a.stale = true }
+            "habits" => {
+                a.set.habits_folded = !a.set.habits_folded
+                a.todo.push(.KeepFlag { key: "habitsFolded", on: a.set.habits_folded })
+                a.stale = true
+            }
             "carried" => {
                 a.set.carry_folded = !a.set.carry_folded
                 a.todo.push(.KeepFlag { key: "carriedFolded", on: a.set.carry_folded })
@@ -488,7 +522,7 @@ pub fn App.act(mut a: App, act: Act) {
         }
         .PrefFlag { key, on } => {
             match key {
-                "noCarriedTasks" => a.set.no_carry = on, "showLinkBrackets" => a.set.brackets = on, "typewriter" => a.set.typewriter = on, "blockFocus" => a.set.block_focus = on, "noMotion" => a.set.no_motion = on, "noAutoUpdate" => a.set.no_auto_update = on, _ => {}
+                "noCarriedTasks" => a.set.no_carry = on, "noHabitsToday" => a.set.no_habits = on, "showLinkBrackets" => a.set.brackets = on, "typewriter" => a.set.typewriter = on, "blockFocus" => a.set.block_focus = on, "noMotion" => a.set.no_motion = on, "noAutoUpdate" => a.set.no_auto_update = on, _ => {}
             }
             a.todo.push(.KeepFlag { key: key.clone(), on })
             a.restyle()
@@ -526,6 +560,7 @@ fn App.key_down(mut a: App, k: Key) {
         return
     }
     if a.menu is .Some(_) { if a.menu_key(k) { return } }
+    if a.habits.card is .Some(_) { if k.cmd && k.name == "q" { a.leave(); a.todo.push(.Quit) } else { a.card_key(k) }; return }
     if a.drawer && a.compact() && k.name == "Escape" { a.drawer = false; return }
     if a.typing is .Some(_) { if a.typing_key(k) { return } }
     let blocks = a.edit is .Some(_) || a.chosen is .Some(_)
@@ -543,6 +578,7 @@ fn App.key_down(mut a: App, k: Key) {
     if a.chosen is .Some(_) { if a.chosen_key(k) { return } }
     if !a.ring_shown() || a.focus_kind() == .Some(RowKind.Deleted) { if a.trash_key(k) { return } }
     if a.focus is .None || a.focus_kind() == .Some(RowKind.Task) { if a.task_key(k) { return } }
+    if a.focus is .None || a.focus_kind() == .Some(RowKind.Habit) { if a.habit_key(k) { return } }
     if k.cmd && k.name == "z" { if k.shift { a.redo_step() } else { a.undo_step() }; return }
     if k.name == "Escape" {
         if a.find is .Some(_) { a.find = .None; a.stale = true } else if a.screen == .Settings { a.go_back() } else if a.zoom != NONE { a.zoom_out() } else { a.focus_mode = false; a.stale = true }
@@ -565,14 +601,16 @@ pub fn App.text(mut a: App, t: str) {
 fn App.take_text(mut a: App, t: str) {
     if a.menu_types() { a.insert_line(t); return }
     if a.menu is .Some(m) { if !m.kind.passive() { a.menu_text(t); return } }
+    if a.habits.card is .Some(_) { if t == " " { a.card_key(Key { name: "Space" }) }; return }
     if a.edit is .Some(_) { a.type_text(t); return }
     if t == " " && a.press_focus(true) { return }
-    if t == " " && a.task_key(Key { name: "Space" }) { return }
+    if t == " " && (a.task_key(Key { name: "Space" }) || a.habit_key(Key { name: "Space" })) { return }
+    if a.chord.len() == 0 && a.habit_letter(t) { return }
     if a.chord.len() == 0 && grove.core.lower(t) == "d" && (a.focus is .None || a.focus_kind() == .Some(RowKind.Task)) && a.task_key(Key { name: "D" }) { return }
     let both = "${a.chord}$t"
     a.chord = ""
     match both {
-        "tl" => a.run("sidebar"), "gj" => a.run("journals"), "gt" => a.run("tasks"), "gp" => a.run("dayBefore"), "gn" => a.run("dayAfter")
+        "tl" => a.run("sidebar"), "gj" => a.run("journals"), "gt" => a.run("tasks"), "gh" => a.run("habits"), "gp" => a.run("dayBefore"), "gn" => a.run("dayAfter")
         _ => if t == "t" || t == "g" { a.chord = t.clone() }
     }
 }

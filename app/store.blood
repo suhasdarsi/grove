@@ -176,6 +176,7 @@ pub fn App.tick_clock(mut a: App) needs { World } {
     let wall = std.sys.Clock.wall()
     a.now = wall.ns / 1_000_000
     a.begin_ticks()
+    if a.habits.from == JUST_TICKED { a.habits.from = a.now }
     a.offset = std.sys.Clock.zone_offset(wall) ?? 0
     let day = grove.core.iso_date(std.time.at_offset(wall, a.offset).date)
     if a.fixed_day.len() > 0 { day = a.fixed_day.clone() }
@@ -544,7 +545,9 @@ pub fn App.reload(mut a: App, why: Reread) needs { World } {
     let filter = a.filter.clone()
     if held.sheets.len() > 0 {
         let s = held.sheets[0].clone()
+        let habits = a.habits.held()
         a.show(Place { screen: s.screen, name: s.name.clone(), untagged: a.untagged, scroll: s.scroll })
+        a.habits = move habits
         if s.zoom is .Some(_) { a.zoom = held.zoom_now(0, a.doc(a.page)) }
     }
     let active: u64 = 0
@@ -753,14 +756,16 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
                     for i in 0..a.back.len() { if grove.core.same_name(a.back[i].name, from) { a.back[i].name = to.clone() } }
                     a.edit = .None
                     a.renamed = [from.clone(), to.clone()]
+                    let listed = a.screen == .Habits
                     a.screen = .Journal
                     a.reload(.Renamed)
-                    a.show(Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() })
+                    a.show(if listed { Place { screen: .Habits, habit: to.clone() } } else { Place { screen: if grove.core.same_name(a.rename_back, from) { Screen.Tag } else { Screen.Page }, name: to.clone() } })
                     // The keys stay on the title that was typed.
                     if a.screen == .Page { a.focus = .Some(Focus { row: .Some(RowKey { kind: .Title, page: a.page }), part: "Rename" }); a.arrived = false; a.ring = a.by_key }
                     if enter && !a.renaming_back { a.start_blank(a.page) }
                     a.rename_back = ""
                     a.say_renamed(from, to, was_file, linking)
+                    if grove.core.same_name(from, grove.core.HABIT) { a.say(NO_HABITS) }
                     if done.warnings.len() > 0 { a.say(done.warnings[0].clone()) }
                     if done.stands is .Some(why) { a.say(why.message.clone()) }
                 }
@@ -775,6 +780,8 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             }
         }
         .TrashPage { name } => {
+            let unmade = a.habits.unmade
+            a.habits.unmade = false
             if !a.all_saved() { return }
             let file = if a.g.find(name) is .Some(p) { a.g.pages[p.to_u64()].file.clone() } else { "" }
             a.edit = .None
@@ -790,8 +797,13 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             match trashed {
                 .Ok(_) => {
                     if a.is_favorite(name) { a.change_favorites { list => [f.clone() for f in list if !grove.core.same_name(f, name)] } }
-                    a.screen = .Journal
+                    // One deleted in the list of habits leaves it shown, the keys on the next.
+                    let listed = a.screen == .Habits && a.active == 0
+                    if !listed { a.screen = .Journal }
                     a.reload(.Here)
+                    // Undo is not to delete a second habit for one deleted.
+                    if !unmade { a.undo.retain { s => !s.made } }
+                    if listed { a.habits.just_gone = !unmade; a.layout(); if a.habit_row() is .Some(i) { a.go_row(i) } }
                     a.say("“$name” is in Trash.")
                     if entry is .Some(t) {
                         a.trashed = .Some(Trashed { entry: t.clone(), name: name.clone(), favorite, place: place.clone() })
@@ -810,6 +822,7 @@ fn App.perform(mut a: App, e: Effect, mut rest: Vec<Effect>) needs { World } {
             a.delete_tag(if fields { removed } else { kept })
         }
         .FieldRename { tag, from, to } => a.ask_field_rename(tag, from, to)
+        .HabitPlan { from, to, repeat } => a.change_plan(if a.g.find(from) is .Some(p) { if a.is_habit(p) { from } else { to } } else { to }, repeat)
         .OptionRename { tag, field, from, to } => a.ask_option_rename(tag, field, from, to)
         .OptionRenameDo { tag, field, from, to, notes } => a.rename_option(tag, field, from, to, notes)
         .FieldRenameDo { notes } => {
@@ -999,7 +1012,7 @@ fn App.untrash(mut a: App) needs { World } {
             out
         }
     }
-    let stayed = a.active == 0 && a.screen == .Journal
+    let stayed = a.active == 0 && (a.screen == .Journal || a.screen == .Habits)
     a.reload(.Here)
     if stayed { if t.place is .Some(place) { a.show(place.clone()) } }
     a.todo.push(.LoadTrash)
@@ -1201,6 +1214,8 @@ fn App.read_settings(mut a: App) needs { World } {
     a.reload(.Outside)
 }
 
+const NO_HABITS: str = "Habits will be empty until a type has this name again. No days are lost."
+
 /// Counts what deleting a tag would change, with its field lines and without, and asks.
 fn App.ask_delete_tag(mut a: App, tag: str) needs { World } {
     a.tag_plans = .None
@@ -1217,6 +1232,7 @@ fn App.ask_delete_tag(mut a: App, tag: str) needs { World } {
     if kept.definition { said.push(if parts.len() > 0 { ", and delete its definition" } else { " and delete its definition" }) }
     said.push("? Each file is kept in grove/bak first.")
     if parts.len() == 0 && !kept.definition { said = "Nothing has #$name and it has no definition." }
+    if grove.core.same_name(name, grove.core.HABIT) && parts.len() > 0 { said.push(" $NO_HABITS") }
     if removed.fields > 0 { said.push(" Its field lines stay as text, unless the ${plural(removed.fields, "field line")} are removed too.") }
     a.ask("Delete the tag #$name?", said, "Delete tag", Act.Do { effect: Effect.TagDeleteDo { fields: false } })
     if removed.fields > 0 { if a.asking.take() is .Some(q) { q.other = "Remove field lines too"; q.other_act = Act.Do { effect: Effect.TagDeleteDo { fields: true } }; a.asking = .Some(move q) } }

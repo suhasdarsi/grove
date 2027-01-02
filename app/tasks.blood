@@ -345,6 +345,7 @@ fn App.begin_ticks(mut a: App) {
 /// Whether a tick is still being drawn, a little over its time so that its end is.
 pub fn App.ticking(a: App) -> bool {
     if a.set.no_motion { return false }
+    if a.habit_ticking() { return true }
     for k in a.ticked { if k.from == JUST_TICKED || a.now >= k.from && a.now - k.from < TICK_MS + 60 { return true } }
     false
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How long opening a page, typing one character and scrolling a step take, on pages of
 many sizes; opening a day, Enter on it and launch, in a folder with many links to days; and
-opening, scrolling and ticking in a long list of open tasks.
+opening, scrolling and ticking in a long list of open tasks, and in habits with years of days.
 
 Builds the release app into a new folder (so a stale program is never run: it would not know
 --timing and would open a window), then runs it headless with a temporary HOME and notes.
@@ -27,6 +27,12 @@ DAYS = 1_400
 # Open tasks: how many, and how much longer a step of scrolling may take in the longest list.
 TASKS = [200, 5_000]
 TASKS_MORE_MS = 2.0
+# Habits: how many, with how many years of days each; how long the list and a tick in it may take;
+# and how much longer a launch, a page, a key and a step may take with them than without.
+HABITS, YEARS = 20, 5
+HABITS_MS = 25.0
+HABITS_LAUNCH_MORE_MS = 25.0
+HABITS_MORE_MS = 1.0
 
 
 def notes(folder, blocks):
@@ -96,6 +102,40 @@ def tasks(app, tmp):
         sys.exit("a long list of tasks scrolls slowly")
 
 
+def habit_notes(folder):
+    """Habits of every kind, each missed now and then, with years of days."""
+    today = datetime.date.today()
+    for n in range(HABITS):
+        how = ("every day", "every weekday", "3 times a week", "every Mon, Thu")[n % 4]
+        months = {}
+        for back in range(1, 365 * YEARS):
+            day = today - datetime.timedelta(days=back)
+            if (back * 7 + n) % (29 + n) and (n % 4 != 2 or back % 2):
+                months.setdefault(f"{day:%Y-%m}", []).append(day.day)
+        with open(f"{folder}/pages/Habit {n}.md", "w") as f:
+            f.write(f"#Habit\nRepeat: {how}\n\n- History\n")
+            f.writelines(f"\t- {m}: {', '.join(map(str, sorted(d)))}\n" for m, d in months.items())
+
+
+def habits(app, tmp):
+    """The list of habits, and what having them costs everywhere else."""
+    best = {}
+    for kind in ("without", "with"):
+        graph = os.path.join(tmp, kind)
+        notes(graph, 1_000)
+        if kind == "with":
+            habit_notes(graph)
+        runs = [timed(app, graph, os.path.join(tmp, "home-" + kind), "big", f"a page {kind} habits") for _ in range(3)]
+        best[kind] = ms = {k: min(r[k] for r in runs) for k in runs[0]}
+        print(f"{kind:>7} {HABITS} habits of {YEARS} years: launch {ms['launch']:.1f} ms   open {ms['open']:.1f} ms   key {ms['key']:.2f} ms   scroll {ms['scroll']:.2f} ms")
+    runs = [timed(app, os.path.join(tmp, "with"), os.path.join(tmp, "home-with"), "any", "habits", "habits") for _ in range(3)]
+    ms = {k: min(r[k] for r in runs) for k in runs[0]}
+    print(f"{'':>7} the list: open {ms['open']:.2f} ms   scroll {ms['scroll']:.2f} ms   tick {ms['tick']:.2f} ms")
+    more = {k: best["with"][k] - best["without"][k] for k in best["with"]}
+    if max(ms["open"], ms["tick"]) > HABITS_MS or more["launch"] > HABITS_LAUNCH_MORE_MS or max(more["open"], more["key"], more["scroll"]) > HABITS_MORE_MS:
+        sys.exit(f"habits are slow: {ms}, and more than without them by {more}")
+
+
 def timed(app, graph, home, page, what, *more):
     """What one run with --timing measured, in milliseconds."""
     os.makedirs(home, exist_ok=True)
@@ -148,6 +188,7 @@ def main():
                   f"(edit {ms['edit']:.2f})   draw {ms['draw']:5.2f} ms   scroll {ms['scroll']:5.2f} ms   screen reader {ms['read']:5.2f} ms")
         days(app, tmp)
         tasks(app, tmp)
+        habits(app, tmp)
     most, least = keys[max(keys)], keys[min(keys)]
     if most > MOST_MS or most - least > MOST_MORE_MS:
         sys.exit(f"typing is slow on a long page: {most:.1f} ms against {least:.1f} ms")

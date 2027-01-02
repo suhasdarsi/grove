@@ -127,6 +127,21 @@ backup since deletions can also sync.
   one there and it is ticked on its own page; it stays on the list, struck
   through, until you leave it. `D`, or the calendar on its row, changes its day. A `Due:` Twig cannot read as a day puts its task under No date.
 
+### Habits
+
+- **Habits**, in the sidebar (`g h`), shows what is left today. Press the ring,
+  or Space, to tick one; the number beside it is how many days in a row.
+- **New habit** (`N`) takes a name and how often: every day, some weekdays, or
+  a number of times a week. Only a planned day you missed ends a run. Pausing a
+  habit, or a rest day, keeps it.
+- The thread before the ring is its last days: a bead is done, a cross is
+  missed, a plain line is not needed, two bars are paused or a rest day.
+- Open a habit for its month and its last 12 months. Press a day to fill it in
+  or clear it. Forgot yesterday? **I did it yesterday** is on its row.
+- Today's habits are also over today's journal.
+- A habit is a page tagged `#Habit` with a `Repeat:` line. Its days are plain
+  text under History, such as `2026-12: 2, 4, 7-9`.
+
 ### Supertags
 
 Supertags are how Twig classifies: a tag that carries fields.
@@ -262,6 +277,7 @@ Open Settings (⌘,) to customize Twig.
   you pick one) and the text size, and turn animations on or off.
 - Open on launch: today's journal or the page you had open.
 - **Show due tasks on Today** (General): the carried-task list.
+- **Show habits on Today** (General): today's habits over today's notes.
 - **Show link brackets**: turn it off and `[[Page]]` shows as just Page,
   underlined, still a link; the block you are editing shows the
   brackets as typed. The files keep them either way.

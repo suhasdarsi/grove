@@ -3,7 +3,7 @@
 namespace grove.app
 
 @derive(Copy, Eq, Show)
-pub enum Screen { Journal, Page, Tag, Pages, Tasks, Trash, Settings, Definition }
+pub enum Screen { Journal, Page, Tag, Pages, Tasks, Habits, Trash, Settings, Definition }
 
 /// What the app keeps about a page's file beside the page itself.
 pub struct FileState {
@@ -27,8 +27,8 @@ pub struct FileState {
 }
 
 /// Somewhere the person was. `untagged` is All pages showing only those without a tag; `task` the
-/// one chosen among the open tasks.
-pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0, untagged: bool = false, block: u32 = 0, read: u64 = 0, task: Option<TaskAt> = .None }
+/// one chosen among the open tasks, `habit` the one among the habits.
+pub struct Place { screen: Screen, name: str = "", zoom: Vec<u64> = [], scroll: f32 = 0.0, untagged: bool = false, block: u32 = 0, read: u64 = 0, task: Option<TaskAt> = .None, habit: str = "" }
 
 pub struct Edit {
     page: u32
@@ -48,8 +48,9 @@ pub struct Chosen { page: u32, anchor: u32, head: u32 }
 /// over it leaves the view where it is.
 /// `file` is the one the step writes, and `also_file` that of the second page it changed: a
 /// step whose page is another file by now is let go. One `listed` was made in the list of open
-/// tasks, and undone there it leaves the list on the screen.
-pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false }
+/// tasks, and undone there it leaves the list on the screen. One `made` is a habit's first: undone,
+/// its page goes to Trash.
+pub struct Step { page: u32, doc: grove.core.Doc, focus: u32, caret: u64, zoom: u32, quiet: bool = false, also: Option<(u32, grove.core.Doc)> = .None, removal: bool = false, read: u64 = 0, file: str = "", also_file: str = "", listed: bool = false, blank: bool = false, made: bool = false }
 
 /// The first block of a page with none, there to write in: it is no part of the page, and never
 /// saved, until something is made of it. `blocks` is how many there were with it, and `read` the
@@ -77,6 +78,8 @@ pub enum What {
     NewNote { tag: u32 }
     /// The name of a type to give a page, made when there is none.
     NewType { page: u32 }
+    /// A habit's name, on its card.
+    HabitName
 }
 
 /// `was` is what the line held when it was opened: what it is written over only while the page
@@ -96,7 +99,7 @@ fn What.page(w: What) -> Option<u32> {
         .DefOption { page, .. } => .Some(page)
         .NewNote { tag } => .Some(tag)
         .NewType { page } => .Some(page)
-        .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder => .None
+        .Filter | .Find | .Replace | .RestoreAs { .. } | .Folder | .HabitName => .None
     }
 }
 
@@ -130,6 +133,8 @@ pub enum Effect {
     /// Carries out the deletion asked about, the field lines gone too or left as text.
     TagDeleteDo { fields: bool }
     FieldRename { tag: str, from: str, to: str }
+    /// Changes how often a habit is planned, once it has its new name.
+    HabitPlan { from: str, to: str, repeat: str }
     /// The rename asked about: in the notes too, or in the definition alone.
     FieldRenameDo { notes: bool }
     /// Asks whether the notes that have a field's option take its new name; and does as answered.
@@ -275,6 +280,7 @@ pub struct App {
     /// What is drawn of each task of the list, by its row's `at`.
     task_lines: Vec<TaskLine> = []
     ticked: Vec<Kept> = []
+    pub habits: HabitState = HabitState {}
     pub key_note: str = ""
     /// The command `key_note` is about, so the message can stay clear of its row.
     pub key_about: str = ""
@@ -286,6 +292,8 @@ pub struct App {
     pub today: str = ""
     /// A day that stands for today whatever the clock says, for pictures.
     pub fixed_day: str = ""
+    /// The same for the hour; -1 for the clock's.
+    pub fixed_hour: i64 = -1
     /// Milliseconds.
     pub now: i64 = 0
     /// The clock's distance from UTC, in seconds.
@@ -452,8 +460,9 @@ pub struct App {
 /// changed, `said` what to say once they are back.
 pub struct KeyUndo { before: Vec<KeyChoice>, ids: Vec<str>, said: str }
 
-/// `at` is the button the keys are on, from Cancel; past the last, the yes.
-pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing, at: u64 = 9 }
+/// `at` is the button the keys are on, from Cancel; past the last, the yes. `red` is a yes that
+/// deletes where there is another answer.
+pub struct Asking { question: str, detail: str, yes: str, act: Act, other: str = "", other_act: Act = Act.Nothing, at: u64 = 9, red: bool = false }
 
 pub struct Finding { query: str = "", with: str = "", replacing: bool = false, at: u64 = 0, found: Vec<Match> = [], regex: bool = false, bad: str = "" }
 
@@ -574,42 +583,18 @@ pub fn App.day(mut a: App, date: str) -> u32 {
 pub fn App.shown_name(a: App, p: u32) -> str { a.name(p) }
 
 const MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-const WEEKDAYS: [str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const WEEKDAYS: [str; 7] = grove.core.WEEKDAYS
 
-fn day_parts(iso: str) -> (i64, u64, u64) {
-    let p = std.text.split(iso, "-")
-    if p.len() != 3 { return (1970, 1, 1) }
-    (std.text.parse_i64(p[0]) ?? 1970, std.text.parse_u64(p[1]) ?? 1, std.text.parse_u64(p[2]) ?? 1)
-}
+fn day_parts(iso: str) -> (i64, u64, u64) { grove.core.day_parts(iso) }
 
 pub fn short_day(iso: str) -> str {
     let (y, m, d) = day_parts(iso)
     "${MONTHS[m - 1][..3]} $d, $y"
 }
 
-/// Days since 1970-01-01, and back.
-fn day_number(iso: str) -> i64 {
-    let (y0, m, d) = day_parts(iso)
-    let y = if m <= 2 { y0 - 1 } else { y0 }
-    let era = y / 400
-    let yoe = y - era * 400
-    let mi = m.to_i64()
-    let doy = (153 * (if mi > 2 { mi - 3 } else { mi + 9 }) + 2) / 5 + d.to_i64() - 1
-    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
-}
+fn day_number(iso: str) -> i64 { grove.core.day_number(iso) }
 
-fn day_iso(n: i64) -> str {
-    let z = n + 719468
-    let era = z / 146097
-    let doe = z - era * 146097
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-    let mp = (5 * doy + 2) / 153
-    let d = doy - (153 * mp + 2) / 5 + 1
-    let m = if mp < 10 { mp + 3 } else { mp - 9 }
-    let y = yoe + era * 400 + (if m <= 2 { 1 } else { 0 })
-    "$y-${if m < 10 { "0" } else { "" }}$m-${if d < 10 { "0" } else { "" }}$d"
-}
+fn day_iso(n: i64) -> str { grove.core.day_iso(n) }
 
 fn weekday(iso: str) -> str { WEEKDAYS[((day_number(iso) + 4) % 7).to_u64()].clone() }
 
@@ -619,6 +604,7 @@ fn App.here(a: App) -> Place {
     let place = Place { screen: a.screen, scroll: a.scroll }
     if a.screen == .Pages { place.untagged = a.untagged }
     if a.screen == .Tasks { place.task = a.task_on; if a.task_on is .Some(t) { if t.page.to_u64() < a.files.len() { place.read = a.files[t.page.to_u64()].read } } }
+    if a.screen == .Habits { place.habit = a.habits.on.clone() }
     if a.screen == .Page || a.screen == .Tag {
         place.name = a.name(a.page)
         if a.zoom != NONE {
@@ -688,6 +674,7 @@ fn App.leave(mut a: App) {
     a.chosen = .None
     a.menu = .None
     a.asking = .None
+    a.habits.card = .None
     a.drawer = false
     a.recording = ""
     a.key_note = ""
@@ -714,6 +701,10 @@ fn App.show(mut a: App, move to: Place) {
     a.columns_open = []
     a.ticked = []
     a.task_on = .None
+    a.habits.views.clear()
+    a.habits.open = false
+    a.habits.on = if to.screen == .Habits { to.habit.clone() } else { "" }
+    a.habits.nth = 0
     match to.screen {
         // The task chosen there, while its page is the one read then; else whichever is in its place.
         .Tasks => if to.task is .Some(t) { a.task_on = .Some(if t.page.to_u64() < a.files.len() && a.files[t.page.to_u64()].read == to.read { t } else { TaskAt { nth: t.nth } }) }
@@ -893,6 +884,7 @@ fn App.push_undo(mut a: App) {
 fn App.keep_step(mut a: App, move s: Step) {
     a.undo.push(move s)
     a.redo.clear()
+    a.habits.just_gone = false
     let blocks: u64 = 0
     for s in a.undo { blocks += s.doc.blocks.len() }
     while a.undo.len() > MAX_UNDO || (a.undo.len() > 10 && blocks > 500_000) {
@@ -966,8 +958,10 @@ pub fn App.undo_step(mut a: App) {
     // The notice's own Undo is for what this may take back.
     if a.undo_move is .Some(_) { a.end_moved_notice() }
     if a.waiting() { return }
+    if a.gone_habit() { a.todo.push(.Untrash); return }
     while a.undo.try_pop() is .Some(s) {
         if !a.may_write(s) { continue }
+        if s.made { a.unmake_habit(s.page); return }
         if s.removal {
             let _ = a.drop_blank()
             // Redone, it could only write an empty file; and nothing redone may write over

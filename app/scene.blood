@@ -68,6 +68,7 @@ pub fn App.paint(mut a: App) {
     a.frame.own_hits = a.frame.hits.len()
     a.paint_menu()
     if a.asking is .Some(_) { a.paint_asking() }
+    if a.habits.card is .Some(_) { a.paint_card() }
     a.paint_tip()
     // What had the focus is gone: it goes to what took its place, which is painted with it.
     if !a.in_paint && a.check_focus() { a.seek_paint() }
@@ -83,7 +84,7 @@ fn App.seek_paint(mut a: App) {
 }
 
 fn App.over(a: App, x: f32, y: f32, w: f32, h: f32) -> bool {
-    if a.menu is .Some(_) || a.asking is .Some(_) { return false }
+    if a.menu is .Some(_) || a.asking is .Some(_) || a.habits.card is .Some(_) && !a.habits.on_card { return false }
     Area { x, y, w, h }.holds(a.mouse_x, a.mouse_y)
 }
 
@@ -635,6 +636,11 @@ fn App.paint_row(mut a: App, r: Row, cx: f32, cw: f32, top: f32) {
         .Task => a.paint_task(r, left, right, top)
         .TaskDay => a.paint_task_day(r, left, right, top)
         .TaskNote => a.paint_task_note(r, left, right, top)
+        .Habit => a.paint_habit(r, left, right, top)
+        .HabitToday => a.paint_journal_habits(r, left, right, top)
+        .HabitNumbers => a.paint_numbers(r, left, right, top)
+        .HabitDays => a.paint_days(r, left, right, top)
+        .HabitTitle | .HabitHead | .HabitSub | .HabitNote | .HabitFold | .HabitKey | .HabitNone => a.paint_habit_part(r, left, right, top)
         .Blank => a.paint_blank(r, left, right, top)
         .TagTitle => a.paint_tag_title(r, left, right, top)
         .Tools => a.paint_tools(r, left, right, top)
@@ -867,6 +873,15 @@ fn App.paint_header(mut a: App, left: f32, edge: f32) {
         // Where this is: the journal and its month, or the page, then each block over the one opened.
         let page = a.page
         let tile = a.page_tile(page)
+        if a.is_habit(page) {
+            tile = Tile { icon: "", ink: p.text2 }
+            let hw = a.say_at(x, ty, room, "Habits", ui, p.text2)
+            a.frame.hit(x - 4.0, 12.0, hw + 8.0, 28.0, Act.Go { screen: .Habits }, "Habits")
+            a.paint_slash(x + hw)
+            x += hw + 24.0
+            room -= hw + 24.0
+            if room < 60.0 { return }
+        }
         if a.screen == .Journal { let _ = a.say_at(x, ty, room, "Journals", ui, p.text2); return }
         if tile.icon.len() > 0 && !day { a.paint_tile(x, 17.0, 18.0, tile); x += 24.0 }
         let zoomed = a.zoom != NONE
@@ -908,7 +923,7 @@ fn App.paint_header(mut a: App, left: f32, edge: f32) {
         let _ = a.say_at(x, ty, std.f32.max(40.0, end - x - 8.0), a.shown_name(a.page), ui, p.text2)
         return
     }
-    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Tasks => "Open tasks", .Trash => "Trash", _ => "" }, ui, p.text2)
+    let _ = a.say_at(x, ty, room, match a.screen { .Pages => "All pages", .Tasks => "Open tasks", .Habits => "Habits", .Trash => "Trash", _ => "" }, ui, p.text2)
 }
 
 /// The sidebar over the note, the rest of the window dimmed: a press there shuts it.
@@ -940,7 +955,7 @@ const SHIFT_TIP: str = "⇧click opens it in the right sidebar"
 
 fn count_of(n: u64) -> str { if n == 0 { "" } else { "$n" } }
 
-/// The sidebar's list: the journal, the open tasks, the favorites, all pages and the tags, under their headings.
+/// The sidebar's list: the journal, the open tasks, the habits, the favorites, all pages and the tags, under their headings.
 fn App.side_items(mut a: App) -> Vec<SideItem> {
     let head = 22.0 + a.look.ts.ui.line
     let here = if a.screen == .Page || a.screen == .Tag { a.name(a.page) } else { "" }
@@ -949,6 +964,8 @@ fn App.side_items(mut a: App) -> Vec<SideItem> {
     let out: Vec<SideItem> = [SideItem { act: Act.Go { screen: .Journal }, label: "Journals", y: 0.0, on: a.screen == .Journal }]
     let y: f32 = 34.0
     out.push(SideItem { act: Act.Go { screen: .Tasks }, label: "Open tasks", y, count: a.read_tasks(), on: a.screen == .Tasks })
+    y += 34.0
+    out.push(SideItem { act: Act.Go { screen: .Habits }, label: "Habits", y, count: a.habits_left(), on: a.screen == .Habits || a.screen == .Page && a.is_habit(a.page) })
     y += 34.0
     if a.favorites.len() > 0 {
         out.push(SideItem { act: Act.Nothing, label: "Favorites", y, head: true })
@@ -995,7 +1012,7 @@ fn App.paint_side(mut a: App) {
                 if it.on || ring == .Some(n) || a.over(8.0, y, SIDE - 16.0, 34.0) { a.frame.icon(SIDE - 36.0, y + 9.0, 16.0, "star-filled", p.accent); a.frame.hit(SIDE - 40.0, y + 5.0, 24.0, 24.0, Act.For { name: name.clone(), id: "favorite" }, "Remove from favorites"); a.tip(SIDE - 40.0, y + 5.0, 24.0, 24.0, "Remove from favorites") }
             }
             .OpenTag { .. } => a.side_row(y, 34.0, a.tag_tile(it.label), it.label, count_of(it.count), it.on, it.act.clone())
-            .Go { screen } => a.side_row(y, 34.0, if screen == .Pages { Tile { icon: "copy", ink: quiet } } else { Tile { icon: if screen == .Journal { "calendar-days" } else { "square-check-big" }, ink: if it.on { p.text } else { quiet } } }, it.label, count_of(it.count), it.on, it.act.clone())
+            .Go { screen } => a.side_row(y, 34.0, if screen == .Pages { Tile { icon: "copy", ink: quiet } } else { Tile { icon: if screen == .Journal { "calendar-days" } else if screen == .Habits { "tag:target" } else { "square-check-big" }, ink: if it.on { p.text } else { quiet } } }, it.label, count_of(it.count), it.on, it.act.clone())
             _ => {}
         }
     }
@@ -1448,7 +1465,7 @@ fn App.paint_asking(mut a: App) {
     a.paint_lines(l, x + 20.0, y + 44.0 - st.line + asked.height())
     let buttons: Vec<Button> = [Button { label: "Cancel", act: Act.Dismiss }]
     if q.other.len() > 0 { buttons.push(Button { label: q.other.clone(), act: q.other_act.clone() }) }
-    buttons.push(Button { label: q.yes.clone(), act: Act.Yes, danger: q.other.len() == 0, on: true })
+    buttons.push(Button { label: q.yes.clone(), act: Act.Yes, danger: q.other.len() == 0 || q.red, on: !q.red })
     let _ = a.paint_buttons(buttons, x + w - 14.0, y + h - 40.0, x + w, true)
     if !a.by_key { return }
     let k = a.frame.hits.len() - buttons.len() + std.num.min(q.at, buttons.len() - 1)
@@ -1637,7 +1654,7 @@ const NOTCH: f32 = 40.0
 
 pub fn App.wheel(mut a: App, x: f32, dy: f32, dx: f32 = 0.0, shift: bool = false, precise: bool = true) {
     a.hide_tip()
-    if a.asking is .Some(_) { return }
+    if a.asking is .Some(_) || a.habits.card is .Some(_) { return }
     // Over a menu that has another open, the wheel turns that one, and shuts the other.
     if a.menu is .Some(m) { for k in 0..m.over.len() { if !m.rect.holds(a.mouse_x, a.mouse_y) && m.over[k].rect.holds(a.mouse_x, a.mouse_y) && (k + 1 == m.over.len() || !m.over[k + 1].rect.holds(a.mouse_x, a.mouse_y)) { a.shut_to(k); break } } }
     if a.menu.take() is .Some(m) {

@@ -31,7 +31,7 @@ out), and its reading sizes.
 | `divider`, `guide`, `code_rim` | lines that only separate | `#E4DEE8` | `#3F324B` |
 | `accent`, `accent_text`, `tag`, `done`, `lit` | where you are, what is done, search matches | `#7A47C9` | `#B794FF` |
 | `focus` | the keyboard's ring and the caret | `#7A47C9` | `#FFB347` |
-| `doing` / `doing_shape` | words / box of a task under way | `#945100` / `#C26A00` | `#FFB347` |
+| `doing` / `doing_shape` | words / box of a task under way, or of a habit still to do today | `#945100` / `#C26A00` | `#FFB347` |
 | `canceled`, `canceled_text` | failure, late, deleting | `#C8264B` | `#FF7A96` |
 | `highlight` | `==marked==`, the match at hand in find | `#FFB347` 32% | `#4A2D12` |
 | `selection` / `text_sel` / `calendar_day` | chosen blocks / chosen words / the day shown | `#7A47C9` 12 / 18 / 16% | `#B794FF` 16 / 25 / 22% |
@@ -119,7 +119,7 @@ Each style takes the sizes of the font that draws it:
   fields and references. This holds in every pane.
 - **Spacing**: 24 for each level, 6 between rows at every depth, 22 above and 8 below a heading.
 - **Bullet**: a 6 bead in `bullet`; 8 in `text2` when its row is hovered; 8 in `accent` while its block is written. Folded: a 5
-  bead in a 13 ring, 1.5 thick. A ring always means folded.
+  bead in a 13 ring, 1.5 thick. In the outline a ring always means folded; in Habits it is today.
 - **Guides**: a 1.5 `guide` line from an open parent's bead down to its last child.
 - **Lit thread**: while a block is written, the thread from it up to its top parent is `lit`: down from under each parent's bead
   and along to the next. Only in the pane being written in, and none for a block with no parent.
@@ -166,6 +166,20 @@ Each style takes the sizes of the font that draws it:
   date, every task on two lines. The second line: priority, how late (`danger`) or the day, the repeat, Doing or Waiting, the
   page. These sizes are Podkova's; another font has its own (§3) in the same rows. A ticked task keeps its place, struck through, until the list is left. The row pointed at or chosen has a 26 round
   calendar button.
+- **Habits**: a thread of days for each habit, ending in today's ring. Four marks, the same in the list, a habit's month and its
+  12 months, and a mark alone is one day: **done** an 8 `accent` bead, joined by a 2 line; **missed** a 9 cross in `text2`, the
+  thread cut on both sides; **not needed** the 1.5 `thread` going on; **paused or a rest day** two `text2` bars on it. More than 3
+  days missed or paused are one mark with words that say how many ("20 days missed"), and a short week is one cross and "2 of 3"
+  under it. The key at the foot names the marks. A miss is never red.
+  - The list: Today 23 / 30, rows 60 tall, name 17 / 26 over a 15 / 20 `text2` line, the ring 26 (22 narrow), the number in a row
+    31 / 40 at the right edge. Not today: rows 50, name 16 / 22, number 20, ring 16. A ticked row keeps its place, its name
+    `text2` and not struck through. With no run, "was 23". Wide from a column of 480: 5 to 13 days, 18 apart; narrow: 5, 14 apart.
+  - The line under the name is the longest that fits, and is never cut: each has a short form for the widest font.
+  - Still needed today: the ring is 2 thick in `doing_shape`, and the line has an hourglass and is `doing`. From 18:00 for a
+    plan by days; for a number of times a week, once every day left is needed.
+  - A habit's page: three numbers 31 / 40, **Mark today done**, what happened last, then the month with days 36 apart and the last
+    12 months. **History** is a closed fold after the notes.
+  - Today's habits on Today: "Habits 2 of 5" and a fold, then a 20 ring, a name and its run for each, wrapping.
 - **Carried tasks** on Today are under "Action Item" in `text2`, with a bullet and a fold arrow.
 - **Getting started** is an ordinary page and the whole of onboarding. Its words are `app/getting_started.md`, written only into
   a folder with no pages.
@@ -175,7 +189,7 @@ Each style takes the sizes of the font that draws it:
 
 - No title bar and no app name. The top 52 holds the window's buttons and the header: back and forward, then where this is, then
   search and "…". Places are parted by `/` in `text3` with a 5 `accent` bead. At most three show; the middle ones become "…".
-- **Left sidebar**: 226 wide, on its own tint, with no line and no shade at its edge. Journals, Open tasks, Favorites, All pages,
+- **Left sidebar**: 226 wide, on its own tint, with no line and no shade at its edge. Journals, Open tasks, Habits (with what is left today), Favorites, All pages,
   Tags; Settings at the foot. Rows are 34 tall with an icon. The chosen row has a wash and keeps its ink.
 - **Right sidebar**: pages and blocks drawn by the same code as the note, at least 420 wide where there is room, a `divider` line
   at its left, 24 at the sides. **Close sidebar** shuts it; the × by a title shuts that one.
@@ -189,8 +203,10 @@ Each style takes the sizes of the font that draws it:
 
 A page fades in over 120 ms and a menu over 110 ms, readable from its first moment. In Open tasks a tick
 takes 260 ms, easing out: a bead fills the box, the tick is drawn, and a line runs through the words. It holds up no key, no
-row moves for it, and it is taken off at once. Nothing else moves: not typing, the caret, folding or the lit thread.
-"Animations" off stops the fades, the tick and the caret's blinking.
+row moves for it, and it is taken off at once. In Habits it takes 420 ms: the thread
+runs to the ring, the ring fills, the tick is drawn and the number turns over; at a milestone one swell follows along the
+beads, until 800 ms. Nothing else moves: not typing, the caret, folding or the lit thread.
+"Animations" off stops the fades, both ticks and the caret's blinking.
 
 ## 9. What review watches for
 

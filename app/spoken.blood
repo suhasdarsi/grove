@@ -158,6 +158,9 @@ fn App.part_said(mut a: App, r: Row, p: Part) -> (str, str) {
         .Prop => return ("button", after_name(r.label, bare(r.detail)))
         .Empty => return ("button", "Empty page. Start writing")
         .Refs | .Unlinked => return ("button", after_name(r.label, if r.open { "open" } else { "folded" }))
+        .Habit => if p.act is .HabitDay { day, on, .. } { return ("button", "${if day < a.today_n() { "I did it yesterday" } else if on { "Mark today done" } else { "Mark today not done" }}, ${r.label}") }
+        .HabitToday => match p.act { .OpenPage { name } => return ("button", a.habit_said(a.page_named(name))), .Toggle { .. } => return ("button", after_name("Habits, ${r.detail} done today", if r.open { "open" } else { "folded" })), _ => {} }
+        .HabitFold => return ("button", after_name(r.label, if r.open { "open" } else { "folded" }))
         .CarryHead => return ("button", after_name("Action Item", if r.open { "open" } else { "folded" }))
         .RefPage => return ("button", "${r.label}, page")
         .RefLine => return ("button", "${a.words_of(r.label)}, in ${a.name(r.page)}")
@@ -222,6 +225,7 @@ pub fn App.nodes(mut a: App) -> Vec<Node> {
         for k in 0..all.len() { out.push(Node { id: "hit ${a.frame.hits.len() - all.len() + k}", up: "dialog", kind: "button", name: all[k].tip.clone(), at: all[k].at, on: k == std.num.min(q.at, all.len() - 1) }) }
         return out
     }
+    if a.habits.card is .Some(_) { a.card_nodes(mut out); return out }
     if a.menu.clone() is .Some(m) { if !m.kind.passive() { a.menu_nodes(m, mut out); return out } }
     let settings = a.screen_shown() == .Settings
     let act = a.active
@@ -288,7 +292,7 @@ fn App.loose_nodes(mut a: App, up: str, s: Seg, mut out: Vec<Node>) {
                 let id = side_id(it)
                 let name = it.label.clone()
                 if it.act is .OpenTag { .. } { name = after_name(name, plural(it.count, "note")) }
-                if it.act is .Go { .. } && it.count > 0 { name = after_name(name, plural(it.count, "task")) }
+                if it.act is .Go { .. } && it.count > 0 { name = after_name(name, if it.label == "Habits" { "${it.count} left today" } else { plural(it.count, "task") }) }
                 if it.on { name = after_name(name, "selected") }
                 out.push(Node { id: "part ${s.zone} 0 $id", up: list.clone(), kind: "button", name: after_name(name, "$k of $n"), at, on: on && part == id })
             }
@@ -320,7 +324,7 @@ fn App.typed_name(a: App) -> str {
     match t.what {
         .Title { .. } => "Page name", .PageField { name, .. } => name.clone(), .BlockField { name, .. } => name.clone(), .BlockProp { .. } => "Property", .Filter => "Search"
         .Find => "Find in page", .Replace => "Replace with", .DefField { .. } => "New field’s name", .DefRename { name, .. } => "New name for $name", .DefOption { option, .. } => if option.len() == 0 { "New option" } else { "New name for $option" }
-        .RestoreAs { .. } => "Name to restore as", .Folder => "Notes folder", .NewNote { .. } => "New note title", .NewType { .. } => "Type name"
+        .RestoreAs { .. } => "Name to restore as", .Folder => "Notes folder", .NewNote { .. } => "New note title", .NewType { .. } => "Type name", .HabitName => "What will you do?"
     }
 }
 
@@ -347,7 +351,7 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
         let id = row_id(a.row_key(r), s.sheet)
         let at = Area { x: cx + a.gutter(), y: r.y - a.scroll, w: cw - 2.0 * a.gutter(), h: r.h }
         // Blocks, lists and tables are each in one of their own.
-        let within = if is_text(r) { "Outline" } else if is_grid(r.kind) { "Table" } else if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice || r.kind == .Task { "List" } else { "" }
+        let within = if is_text(r) { "Outline" } else if is_grid(r.kind) { "Table" } else if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice || r.kind == .Task || r.kind == .Habit { "List" } else { "" }
         if within != held && within.len() > 0 { out.push(Node { id: "$up $within $i", up: up.clone(), kind: if within == "Table" { "grid" } else { "list" }, name: if within == "List" && r.kind == .Choice { "Journal date format" } else { within.clone() }, at: Area { x: at.x, y: at.y, w: at.w, h: a.h - at.y } }) }
         held = within.clone()
         let into = up.clone()
@@ -366,11 +370,11 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
                 out.push(Node { id: "$id cell $c", up: into.clone(), kind: "button", name: a.cell_said(i, c), at: a.cell_area(i, c), on: ring == .Some(i) && part == "cell" && nth == c })
             }
         }
-        if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice || r.kind == .Task {
+        if r.kind == .Listed || r.kind == .Deleted || r.kind == .Choice || r.kind == .Task || r.kind == .Habit {
             let k: u64 = 0
             let n: u64 = 0
             for j in 0..a.rows.len() { if a.rows[j].kind == r.kind { n += 1; if j <= i { k = n } } }
-            let name = if r.kind == .Task { a.task_row_said(r) } else { r.label.clone() }
+            let name = if r.kind == .Task { a.task_row_said(r) } else if r.kind == .Habit { a.habit_said(r.page) } else { r.label.clone() }
             for t in r.cells { name = after_name(name, a.tag_name(t)) }
             if r.kind != .Task { name = after_name(name, r.detail) }
             if r.kind == .Choice && r.open { name = after_name(name, "selected") }
@@ -380,8 +384,12 @@ fn App.row_nodes(mut a: App, area: str, s: Seg, mut out: Vec<Node>) {
         if r.kind == .TaskDay && r.names.len() > 0 { if r.names[0].len() > 0 { out.push(Node { id: "$id over", up: up.clone(), kind: "words", name: r.names[0].clone(), at }) } }
         // In a wide column a day's name is beside the first of its tasks, not over it.
         if r.kind == .TaskDay && a.tasks_wide() { at = Area { x: at.x, y: at.y + at.h, w: TASK_THREAD - 8.0, h: 34.0 } }
-        let said = match r.kind { .TaskNote => after_name(r.label, r.detail), .PageText | .Note | .DefNote | .Group | .TaskDay | .CardHead | .Blank | .QueryNote | .ListTitle | .TagTitle | .DefName => after_name(a.words_of(r.label), if r.kind == .Note { "" } else if r.kind == .TagTitle { if r.detail == "1" { "1 note" } else { "${r.detail} notes" } } else { r.detail }), .Day => a.shown_name(r.page), .Set => if r.buttons.len() == 0 { after_name(r.label, r.detail) } else if r.icon == "caps" { after_name(r.label, r.buttons[0].label) } else { "" }, _ => "" }
-        if said.len() > 0 { out.push(Node { id: "$id words", up: up.clone(), kind: if r.kind == .PageText || r.kind == .Note || r.kind == .DefNote || r.kind == .QueryNote || r.kind == .Blank || r.kind == .TaskNote || r.kind == .Set { "words" } else { "heading" }, name: said, at }) }
+        let said = match r.kind { .TaskNote => after_name(r.label, r.detail), .PageText | .Note | .DefNote | .Group | .TaskDay | .CardHead | .Blank | .QueryNote | .ListTitle | .TagTitle | .DefName | .HabitTitle | .HabitHead | .HabitSub | .HabitNote | .HabitNone => after_name(a.words_of(r.label), if r.kind == .Note { "" } else if r.kind == .TagTitle { if r.detail == "1" { "1 note" } else { "${r.detail} notes" } } else { r.detail }), .Day => a.shown_name(r.page), .Set => if r.buttons.len() == 0 { after_name(r.label, r.detail) } else if r.icon == "caps" { after_name(r.label, r.buttons[0].label) } else { "" }, _ => "" }
+        if said.len() > 0 { out.push(Node { id: "$id words", up: up.clone(), kind: if r.kind == .PageText || r.kind == .Note || r.kind == .DefNote || r.kind == .QueryNote || r.kind == .Blank || r.kind == .TaskNote || r.kind == .HabitNote || r.kind == .Set { "words" } else { "heading" }, name: said, at }) }
+        if r.kind == .HabitNumbers || r.kind == .HabitDays || r.kind == .HabitToday {
+            for x in a.habit_page_said(r) { let (k, n) = x.clone(); out.push(Node { id: "$id said $k", up: up.clone(), kind: "words", name: n, at }) }
+            for h in a.frame.hits { if h.inner && h.id.len() > 0 && h.row == i && h.sheet == s.sheet { out.push(Node { id: "$id part ${h.id}", up: into.clone(), kind: "button", name: if h.act is .OpenPage { name } { a.habit_said(a.page_named(name)) } else { h.tip.clone() }, at: h.at }) } }
+        }
         let there = false
         for p in a.parts(s.zone, s.sheet, i) {
             if p.id == part { there = true }
@@ -540,6 +548,7 @@ fn App.point_at(mut a: App, id: str) {
     if part.len() < 2 { return }
     let n = std.text.parse_u64(part[part.len() - 1]) ?? 0
     if part[0] == "pick" && part.len() > 2 { if a.menu.take() is .Some(m) { m.at = std.text.parse_u64(part[2]) ?? 0; m.wheeled = false; a.menu = .Some(move m) } }
+    if part[0] == "hit" && a.habits.card is .Some(_) { a.point_at_card(n); return }
     if part[0] == "hit" { if a.shared.locked { a.locked_at = n } else if a.asking.take() is .Some(q) { let count: u64 = if q.other.len() > 0 { 3 } else { 2 }; q.at = n + count - a.frame.hits.len(); a.asking = .Some(move q) } }
     if part[0] == "day" && part[1].len() == 10 { if a.menu.take() is .Some(m) { let (_, _, d) = day_parts(part[1]); m.at = d; m.part = 0; a.menu = .Some(move m) } }
 }
@@ -654,6 +663,7 @@ fn count_said(m: Menu) -> str {
 /// The page or list now shown.
 fn App.page_said(mut a: App) -> str {
     match a.screen {
+        .Habits => { let (n, all) = a.habits_done(); if all == 0 { "Habits" } else { "Habits, $n of $all done today" } }
         .Pages => "All pages", .Tasks => if a.read_tasks() == 0 { "No open tasks" } else { "Open tasks, ${plural(a.read_tasks(), "task")}" }, .Trash => if a.trash.len() == 0 { "Trash is empty." } else { "Trash, ${plural(a.trash.len(), "page")}" }, .Settings => "Settings", .Tag => "${a.name(a.page)}, tag"
         _ => {
             let n: u64 = 0

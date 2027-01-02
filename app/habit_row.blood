@@ -1,0 +1,563 @@
+/// How the list of habits is drawn: the days of each on a thread up to today's ring, and how many
+/// are in a row. A mark alone is one day; over more than three it stands once, with words that say
+/// how many.
+namespace grove.app
+
+/// From this width of the column a habit has its long words, and as many days as fit.
+const HABIT_WIDE: f32 = 480.0
+/// What a week's end takes beside the distance between two days.
+const WEEK_GAP: f32 = 8.0
+const RING_R: f32 = 13.0
+const RING_LOW: f32 = 8.0
+
+/// Where the days of the list are: `n` of them before today, `pitch` apart, and today's ring `gap`
+/// further. `num` is the room of the number after it.
+@derive(Copy)
+struct HabitGeo { n: i64, pitch: f32, gap: f32, num: f32, today: i64 }
+
+/// Sundays after a day, up to another.
+fn sundays(after: i64, to: i64) -> i64 {
+    let n: i64 = 0
+    for d in after + 1..to + 1 { if grove.core.week_day(d) == 0 { n += 1 } }
+    n
+}
+
+/// The middle of today's ring, from where the thread starts.
+fn HabitGeo.ring(g: HabitGeo) -> f32 { 10.0 + g.n.to_f32() * g.pitch + g.gap + WEEK_GAP * (if g.n > 6 { 2.0 } else { 1.0 }) }
+
+fn HabitGeo.width(g: HabitGeo) -> f32 { g.ring() + RING_R + 3.0 }
+
+/// The middle of a day before today.
+fn HabitGeo.at(g: HabitGeo, day: i64) -> f32 { g.ring() - g.gap - g.pitch * (g.today - day).to_f32() - WEEK_GAP * sundays(day, g.today).to_f32() }
+
+fn HabitGeo.first(g: HabitGeo) -> i64 { g.today - g.n }
+
+fn App.habits_wide(a: App) -> bool { let (_, w) = a.column(); w - 2.0 * a.gutter() >= HABIT_WIDE }
+
+/// Numbers and titles of this size stay so whatever size the notes' text has.
+fn App.number_style(a: App) -> TypeStyle { if a.look.ts.ui.size >= 15.0 { TypeStyle { size: 31.0, line: 40.0 } } else { TypeStyle { size: 26.0, line: 34.0, weight: 600 } } }
+
+fn App.low_number(a: App) -> TypeStyle { if a.look.ts.ui.size >= 15.0 { TypeStyle { size: 20.0, line: 26.0 } } else { TypeStyle { size: 17.0, line: 24.0 } } }
+
+fn App.was_w(mut a: App, n: u64) -> f32 { a.wide("was ", a.look.ts.ui) + a.wide("$n", a.low_number()) }
+
+fn App.habit_geo(mut a: App) -> HabitGeo {
+    let (_, cw) = a.column()
+    let w = cw - 2.0 * a.gutter()
+    let wide = a.habits_wide()
+    let least: f32 = if wide { 72.0 } else { 66.0 }
+    let num = std.f32.max(least, a.wide("In a row", a.look.ts.ui))
+    // A number that needs more room takes it in every row.
+    for p in a.habits.list.clone() {
+        let (cur, last) = (a.habits.pages[p.to_u64()].run.cur, a.habits.pages[p.to_u64()].run.last)
+        if cur >= 1000 { num = std.f32.max(num, a.wide("$cur", a.number_style())) } else if cur == 0 && last >= 10 { num = std.f32.max(num, a.was_w(last)) }
+    }
+    num = std.f32.ceil(num)
+    if !wide { return HabitGeo { n: 5, pitch: 14.0, gap: 22.0, num, today: a.today_n() } }
+    let n = std.num.clamp(((w - 410.0 - (num - least)) / 18.0).to_i64(), 5, 13)
+    HabitGeo { n, pitch: 18.0, gap: 24.0, num, today: a.today_n() }
+}
+
+fn App.habit_h(mut a: App, r: Row) -> f32 {
+    let small = a.look.ts.ui.line
+    match r.kind {
+        .HabitTitle => 16.0 + a.look.ts.ui_title.line + 12.0
+        .HabitHead => 10.0 + std.f32.max(a.look.section().line, small) + 12.0
+        .HabitSub => 24.0 + a.look.list().line + 8.0
+        .HabitNote => 12.0 + a.look.list().line + 8.0
+        .HabitFold => 14.0 + 34.0
+        .HabitNone => 28.0 + 44.0 + 22.0 + a.look.section().line + 6.0 + a.look.list().line + 18.0 + small + 12.0
+        .HabitKey => { let (_, cw) = a.column(); let (_, lines) = a.key_places(cw - 2.0 * a.gutter(), r.open); 14.0 + lines.to_f32() * (small + 4.0) }
+        _ => if r.edge == 1u8 { std.f32.max(60.0, a.today_style().line + small + 14.0) } else { std.f32.max(50.0, a.look.list().line + small + 6.0) }
+    }
+}
+
+// ---- the thread
+
+/// A stretch of the thread: thin, in the colour of days done, or dots to a day still to do.
+@derive(Copy)
+struct Strand { x0: f32, x1: f32, done: bool = false, dots: bool = false }
+
+/// Draws the thread but for its gaps, where a mark or words stand.
+fn App.paint_strands(mut a: App, x: f32, y: f32, all: [Strand], gaps: [(f32, f32)]) {
+    let p = a.look.pal
+    for s in all {
+        if s.dots {
+            let at = s.x0
+            while at < s.x1 {
+                let under = false
+                for (g0, g1) in gaps { if at + THREAD > g0 && at < g1 { under = true } }
+                if !under { a.frame.rect(x + at, y - THREAD / 2.0, THREAD, THREAD, p.thread) }
+                at += 4.5
+            }
+            continue
+        }
+        let from = s.x0
+        while from < s.x1 {
+            // Up to the next gap, then on from its end.
+            let (to, next) = (s.x1, s.x1)
+            for (g0, g1) in gaps { if g1 > from && g0 < to { to = std.f32.max(g0, from); next = g1 } }
+            let thick: f32 = if s.done { 2.0 } else { THREAD }
+            if to > from { a.frame.rect(x + from, y - thick / 2.0, to - from, thick, if s.done { p.accent } else { p.thread }) }
+            if next <= from { break }
+            from = next
+        }
+    }
+}
+
+/// The cross of a day missed, `side` across.
+fn App.paint_cross(mut a: App, x: f32, y: f32, side: f32) { a.frame.icon(x - side / 2.0, y - side / 2.0, side, "missed", a.look.pal.text2) }
+
+/// The two bars of a pause or a rest day, `tall` high.
+fn App.paint_bars(mut a: App, x: f32, y: f32, tall: f32, thick: f32) {
+    let out = tall * 0.275 + thick / 2.0 - 0.5
+    for dx in [0.0 - out, out] { a.frame.rect(x + dx - thick / 2.0, y - tall / 2.0, thick, tall, a.look.pal.text2, thick / 2.0) }
+}
+
+fn App.paint_bead(mut a: App, x: f32, y: f32, r: f32) { a.frame.rect(x - r, y - r, 2.0 * r, 2.0 * r, a.look.pal.accent, r) }
+
+/// A mark with the longest of its words that fits, in the middle of `x0` to `x1`. Gives the gap in
+/// the thread it stands in; with `draw` false nothing else.
+fn App.paint_said(mut a: App, x: f32, y: f32, x0: f32, x1: f32, bars: bool, words: [str], draw: bool) -> (f32, f32) {
+    let st = a.look.ts.ui
+    let middle = (x0 + x1) / 2.0
+    for w in words {
+        let full = a.wide(w, st) + 15.0
+        if full > x1 - x0 + 6.0 { continue }
+        let from = middle - full / 2.0
+        if draw {
+            if bars { a.paint_bars(x + from + 4.5, y, 8.5, 2.0) } else { a.paint_cross(x + from + 4.5, y, 10.5) }
+            let _ = a.say_at(x + from + 15.0, y - st.line / 2.0 + 0.5, full, w, st, a.look.pal.text2)
+        }
+        return (from - 5.0, from + full + 5.0)
+    }
+    if draw { if bars { a.paint_bars(x + middle, y, 8.5, 2.0) } else { a.paint_cross(x + middle, y, 10.5) } }
+    (middle - 9.0, middle + 9.0)
+}
+
+/// A break or a pause long enough to be told in words.
+struct LongOff { from: i64, to: i64, bars: bool, words: Vec<str> }
+
+fn long_offs(r: grove.core.Run, first: i64) -> Vec<LongOff> {
+    let out: Vec<LongOff> = []
+    for q in r.pauses { if q.to - q.from > 2 && q.from < r.today && q.to >= first { let n = q.to - q.from + 1; out.push(LongOff { from: q.from, to: std.num.min(q.to, r.today - 1), bars: true, words: ["$n days paused", "$n days", "$n"] }) } }
+    for b in r.breaks { if b.n > 3 && b.to >= first { out.push(LongOff { from: b.from, to: b.to, bars: false, words: ["${b.n} days missed", "${b.n} missed", "${b.n}"] }) } }
+    out
+}
+
+/// A habit's thread, from `x`, with its middle at `y`. `age` is how far today's tick has come.
+fn App.paint_habit_thread(mut a: App, h: grove.core.Habit, r: grove.core.Run, g: HabitGeo, x: f32, y: f32, low: bool, risk: bool, age: i64) {
+    let radius = if low { RING_LOW } else { RING_R }
+    let ring = g.ring()
+    let first = g.first()
+    if !(stopped(h.retired, r.today) && !r.done) {
+        let grow = if r.done { part_of(age, 0, 180) } else { 1.0 }
+        let strands: Vec<Strand> = []
+        if r.joins(first - 1) { strands.push(Strand { x0: g.at(first) - 10.0, x1: g.at(first), done: both_kept(r, first - 1) }) }
+        for d in first..r.today {
+            if !r.joins(d) { continue }
+            let from = g.at(d)
+            if d < r.today - 1 { strands.push(Strand { x0: from, x1: g.at(d + 1), done: both_kept(r, d) }); continue }
+            let to = ring - radius
+            if r.planned && !r.done { strands.push(Strand { x0: from, x1: to, dots: true }) } else { strands.push(Strand { x0: from, x1: from + (to - from) * grow, done: both_kept(r, d) }) }
+        }
+        let gaps: Vec<(f32, f32)> = []
+        let long = long_offs(r, first)
+        for q in long {
+            let x0 = if q.from < first { g.at(first) - 10.0 } else { g.at(q.from) - 4.0 }
+            let x1 = if q.to == r.today - 1 { ring - radius - 8.0 } else { g.at(q.to) + 4.0 }
+            gaps.push(a.paint_said(x, y, x0, x1, q.bars, q.words, true))
+        }
+        let beads: Vec<f32> = []
+        for d in first..r.today {
+            let told = false
+            for q in long { if d >= q.from && d <= q.to { told = true } }
+            if told { continue }
+            let at = g.at(d)
+            match r.mark(d) {
+                .Some(.Kept) => beads.push(at)
+                .Some(.Missed) | .Some(.Gone) => a.paint_cross(x + at, y, 10.5)
+                .Some(.Paused) | .Some(.Rest) => { gaps.push((at - 6.0, at + 6.0)); a.paint_bars(x + at, y, 8.5, 2.0) }
+                _ => {}
+            }
+        }
+        a.paint_strands(x, y, strands, gaps)
+        // A milestone's swell goes along the beads, and one ring out from today's.
+        let wave: f32 = if r.done && grove.core.is_milestone(r.cur) && age > 300 && age < MILE_TICK { (age - 300).to_f32() / 500.0 } else { 0.0 }
+        for i in 0..beads.len() {
+            let near = if wave > 0.0 { std.f32.max(0.0, 1.0 - std.f32.abs(wave * (beads.len() + 3).to_f32() - i.to_f32() - 1.5) / 2.0) } else { 0.0 }
+            a.paint_bead(x + beads[i], y, 4.0 + 2.5 * near)
+        }
+        if wave > 0.0 { let out = radius + 7.0 * part_of(age, 300, MILE_TICK); a.frame.rim(x + ring - out, y - out, 2.0 * out, 2.0 * out, Ink {}, out, a.look.pal.accent, std.f32.max(0.5, 2.0 * (1.0 - wave))) }
+        for w in r.weeks {
+            let (lo, hi) = (std.num.max(w.from, first), std.num.min(w.to, r.today - 1))
+            if hi - lo >= 2 { let _ = a.paint_said(x, y + 15.0, g.at(lo) - 6.0, g.at(hi) + 6.0, false, ["${w.n} of ${w.of}"], true) }
+        }
+    }
+    a.paint_habit_ring(x + ring, y, radius, r.done, risk, age)
+}
+
+fn both_kept(r: grove.core.Run, d: i64) -> bool { r.mark(d) == .Some(.Kept) && r.mark(d + 1) == .Some(.Kept) }
+
+/// Today's ring: open, or filled from its middle and ticked.
+fn App.paint_habit_ring(mut a: App, x: f32, y: f32, radius: f32, done: bool, risk: bool, age: i64) {
+    let p = a.look.pal
+    let full = if done { part_of(age, 120, 300) } else { 0.0 }
+    if full < 1.0 { a.frame.rim(x - radius, y - radius, 2.0 * radius, 2.0 * radius, Ink {}, radius, if risk { p.doing_shape } else { p.thread }, if risk { 2.0 } else { THREAD }) }
+    if full > 0.0 { let k = std.f32.min(radius, 3.0) + (radius - std.f32.min(radius, 3.0)) * full; a.frame.rect(x - k, y - k, 2.0 * k, 2.0 * k, p.accent, k) }
+    let tick = radius * 1.25 * (if done { part_of(age, 230, 360) } else { 0.0 })
+    if tick >= 1.0 { a.frame.icon(x - tick / 2.0, y - tick / 2.0, tick, "check", p.check_ink) }
+}
+
+/// The press area of a habit's ring today.
+fn App.hit_ring(mut a: App, page: u32, x: f32, y: f32, side: f32, done: bool, today: i64) {
+    a.frame.hit(x - side / 2.0, y - side / 2.0, side, side, Act.HabitDay { page, day: today, on: !done }, if done { "Not done" } else { "Done" })
+    a.frame.ring_out(side / 2.0)
+    a.tip(x - side / 2.0, y - side / 2.0, side, side, if done { "Mark today not done" } else { "Mark today done" }, "", true)
+}
+
+// ---- a row
+
+/// What the pointer's and the keys' ground is under a habit, and the ring round it.
+fn App.habit_area(a: App, r: Row) -> Area {
+    let (cx, cw) = a.column()
+    Area { x: cx + a.gutter() - 10.0, y: r.y - a.scroll, w: cw - 2.0 * a.gutter() + 20.0, h: r.h }
+}
+
+fn App.paint_habit(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let .Some((h, k)) = a.habit_at(r.page) else { return }
+    let p = a.look.pal
+    let small = a.look.ts.ui
+    let low = r.edge != 1u8
+    let st = if low { a.look.list() } else { a.today_style() }
+    let ground = a.habit_area(r)
+    let chosen = grove.core.same_name(a.habits.on, r.label)
+    let over = a.over(ground.x, top, ground.w, r.h)
+    if chosen || over { a.frame.rect(ground.x, top, ground.w, r.h, if chosen { p.side_chosen } else { p.hover }, 4.0) }
+    a.frame.hit(ground.x, top, ground.w, r.h, r.act.clone(), r.label)
+    let age = a.habit_age(r.page)
+    let wide = a.habits_wide()
+    let g = a.habit_geo()
+    let line = habit_line(h, k, a.evening())
+    let x = right - g.num - g.width()
+    let middle = top + std.f32.round(r.h / 2.0)
+    a.paint_habit_thread(h, k, g, x, middle, low, line.kind == .Risk, age)
+    a.hit_ring(r.page, x + g.ring(), middle, std.f32.min(44.0, r.h), k.done, k.today)
+    // What a day was, under the pointer.
+    if over { for d in g.first()..k.today {
+        let what = day_word(h, k, d)
+        if what.len() > 0 { a.tip(x + g.at(d) - g.pitch / 2.0, middle - 15.0, g.pitch, 30.0, "${full_day(d)}: $what") }
+    } }
+    a.paint_run(k, right, middle, g.num, low, line.kind, age)
+
+    // Its name and the line under it.
+    let words = top + (r.h - st.line - small.line) / 2.0
+    let room = x - left - (if wide { 16.0 } else { 8.0 })
+    let button = chosen || over
+    let end = left + room - (if button { 34.0 } else { 0.0 })
+    let name = end - left
+    let _ = a.say_at(left, words, name, r.label, st, if low || k.done && age > 180 { p.text2 } else { p.text })
+    let _ = a.tip_cut(left, words, name, st.line, r.label, st, name)
+    // In a narrow column only the name gives up room to the button: what is under it can be a link.
+    a.paint_habit_line(r.page, line, left, words + st.line, if wide { end - left } else { room }, wide, age, k.today)
+    if button {
+        let (bx, by) = (left + room - 26.0, if wide { middle - 13.0 } else { words + (st.line - 26.0) / 2.0 })
+        let lit = a.over(bx, by, 26.0, 26.0)
+        if lit { a.frame.rect(bx, by, 26.0, 26.0, p.hover, 13.0) }
+        a.frame.icon(bx + 5.0, by + 5.0, 16.0, "ellipsis", if lit { p.text } else { p.text2 })
+        a.frame.hit(bx, by, 26.0, 26.0, Act.HabitMenu { page: r.page }, "More")
+        a.tip(bx, by, 26.0, 26.0, "More")
+    }
+}
+
+/// How many in a row, or what the run was that ended; the number moves up by one with the tick.
+fn App.paint_run(mut a: App, k: grove.core.Run, right: f32, middle: f32, room: f32, low: bool, kind: LineKind, age: i64) {
+    let p = a.look.pal
+    let st = if low { a.low_number() } else { a.number_style() }
+    let top = middle - st.line / 2.0
+    if k.since is .Some(d) { a.tip(right - room, top, room, st.line, "Since ${short_date(d, k.today)}. Longest ${k.best}") } else if k.best > 0 { a.tip(right - room, top, room, st.line, "Longest ${k.best}") }
+    if k.cur == 0 {
+        if k.last == 0 { return }
+        let num = a.low_number()
+        let ui = a.look.ts.ui
+        let w = a.wide("${k.last}", num)
+        let base = middle + 1.0
+        let _ = a.say_at(right - w, base - num.line / 2.0, w + 1.0, "${k.last}", num, p.text2)
+        let was = a.wide("was ", ui)
+        let _ = a.say_at(right - w - was, base - ui.line / 2.0 + (num.size - ui.size) * 0.3, was + 1.0, "was ", ui, p.text2)
+        return
+    }
+    let ink = if kind == .Mile && age > 300 { p.accent } else if low || kind == .Lost { p.text2 } else { p.text }
+    let come = part_of(age, 180, HABIT_TICK)
+    let clip = a.frame.top_clip()
+    if k.done && come < 1.0 && (k.cur > 1 || k.last > 0) {
+        a.frame.layer(Area { x: right - room, y: top, w: room + 2.0, h: st.line })
+        if k.cur > 1 { let was = "${k.cur - 1}"; let w = a.wide(was, st); let _ = a.say_at(right - w, top - 26.0 * come, w + 1.0, was, st, ink.with_alpha(1.0 - come)) }
+        let w = a.wide("${k.cur}", st)
+        let _ = a.say_at(right - w, top + 26.0 * (1.0 - come), w + 1.0, "${k.cur}", st, ink.with_alpha(come))
+        a.frame.layer(clip)
+        return
+    }
+    let w = a.wide("${k.cur}", st)
+    let _ = a.say_at(right - w, top, w + 1.0, "${k.cur}", st, ink)
+}
+
+/// The line under a habit's name: the longest way to say it that fits.
+fn App.paint_habit_line(mut a: App, page: u32, line: HabitLine, x0: f32, y: f32, room: f32, wide: bool, age: i64, today: i64) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let x = x0
+    let ink = match line.kind { .Risk => p.doing, .Mile => if age > 300 { p.accent } else { p.text2 }, _ => p.text2 }
+    if line.kind == .Risk { a.frame.icon(x, y + (st.line - 14.0) / 2.0, 14.0, "hourglass", p.doing_shape); x += 19.0 }
+    let left = x0 + room - x
+    if line.yes {
+        let words = "I did it yesterday"
+        let said = if a.wide(words, st) <= left { words } else { "Did it yesterday" }
+        let w = a.wide(said, st)
+        let before = if line.long.len() > 0 { "${line.long} · " } else { "" }
+        if wide && before.len() > 0 && a.wide(before, st) + w <= left { x += a.say_at(x, y, left, before, st, ink) }
+        let took = std.f32.min(w, x0 + room - x)
+        let _ = a.say_at(x, y, x0 + room - x + 0.5, said, st, p.text)
+        a.frame.rect(x, y + st.line - 1.0, took, THREAD, p.thread)
+        a.frame.hit(x - 4.0, y - 2.0, took + 8.0, std.f32.max(24.0, st.line + 6.0), Act.HabitDay { page, day: today - 1, on: true }, words)
+        a.tip(x - 4.0, y - 2.0, took + 8.0, 26.0, "Fill in yesterday: your run goes on", "Y")
+        return
+    }
+    let all: Vec<str> = if wide { [line.long.clone()] } else { [] }
+    for s in line.short { all.push(s.clone()) }
+    for i in 0..all.len() {
+        let s = all[i].clone()
+        if a.wide(s, st) > left { continue }
+        let _ = a.say_at(x, y, left + 0.5, s, st, ink)
+        // Words left out for room are under the pointer.
+        if !wide && i > 0 { a.tip(x, y, left, st.line, line.long) }
+        return
+    }
+    let last = all[all.len() - 1].clone()
+    let _ = a.say_at(x, y, left, last, st, ink)
+    let _ = a.tip_cut(x, y, left, st.line, last, st, left)
+}
+
+// ---- what is round the rows
+
+/// A pill with an icon before its words. Gives its width; with `draw` false only that.
+fn App.icon_pill(mut a: App, x: f32, y: f32, b: Button, draw: bool) -> f32 {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let w = a.wide(b.label, st) + 28.0 + (if b.icon.len() > 0 { 18.0 } else { 0.0 })
+    if !draw { return w }
+    let h = st.line + 8.0
+    let over = a.over(x, y, w, h)
+    let ink = a.paint_pill(x, y, w, h, b.on, over)
+    let tx = x + 14.0
+    if b.icon.len() > 0 { a.frame.icon(tx - 1.0, y + (h - 13.0) / 2.0, 13.0, b.icon, ink); tx += 18.0 }
+    let _ = a.say_at(tx, y + 4.0, w, b.label, st, ink)
+    a.frame.hit(x, y, w, h, b.act.clone(), b.label)
+    a.frame.ring_out(h / 2.0)
+    w
+}
+
+fn App.paint_habit_part(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let small = a.look.ts.ui
+    let list = a.look.list()
+    match r.kind {
+        .HabitTitle => {
+            let st = a.look.ts.ui_title
+            let y = top + 16.0
+            let end = right
+            if r.open {
+                let b = Button { label: "New habit", icon: "plus", act: Act.HabitCard { page: NONE } }
+                let w = a.icon_pill(0.0, 0.0, b, false)
+                // At a large text size the words give way, not the title.
+                if a.wide(r.label, st) + w + 16.0 > right - left { b.label = ""; w = small.line + 8.0 }
+                end = right - w
+                if b.label.len() > 0 { let _ = a.icon_pill(end, y + (st.line - small.line - 8.0) / 2.0, b, true); a.tip(end, y, w, st.line, "New habit", "N") } else { a.tool(right - 28.0, y + (st.line - 28.0) / 2.0, "plus", b.act.clone(), "New habit", true) }
+                end -= 16.0
+            }
+            let x = left + a.say_at(left, y, end - left, r.label, st, p.heading()) + 16.0
+            if a.wide(r.detail, small) <= end - x { let _ = a.say_at(x, y + (st.line - small.line) / 2.0 + 3.0, end - x + 1.0, r.detail, small, p.text2) }
+        }
+        .HabitHead => {
+            let st = a.look.section()
+            let bottom = top + r.h - 12.0
+            let y = bottom - st.line
+            let g = a.habit_geo()
+            let x = right - g.num - g.width()
+            let w = a.say_at(left, y, x - left, r.label, st, p.text) + 10.0
+            // The longest way to say the day that fits.
+            let all: Vec<str> = if a.habits_wide() { [r.detail.clone()] } else { [] }
+            for n in r.names { all.push(n.clone()) }
+            for s in all { if a.wide(s, small) <= x - left - w { let _ = a.say_at(left + w, bottom - small.line - 2.0, x - left - w + 1.0, s, small, p.text2); break } }
+            for d in g.first()..g.today + 1 {
+                let st = if d == g.today { small.weighted(600) } else { small }
+                let letter = WEEKDAYS[grove.core.week_day(d)][..1].clone()
+                let lw = a.wide(letter, st)
+                let at = x + (if d == g.today { g.ring() } else { g.at(d) })
+                let _ = a.say_at(at - lw / 2.0, bottom - small.line + 2.0, 20.0, letter, st, if d == g.today { p.text } else { p.text2 })
+            }
+            let rw = a.wide("In a row", small)
+            let _ = a.say_at(right - rw, bottom - small.line + 2.0, rw + 1.0, "In a row", small, p.text2)
+        }
+        .HabitSub => { let _ = a.say_at(left, top + 24.0, right - left, r.label, list.weighted(600), p.text) }
+        .HabitNote => { let _ = a.say_at(left, top + 12.0, right - left, r.label, list, p.text2); let _ = a.tip_cut(left, top + 12.0, right - left, list.line, r.label, list, right - left) }
+        .HabitFold => {
+            let y = top + 14.0
+            let w = 20.0 + a.wide(r.label, list)
+            let ink = if a.over(left, y, w, 34.0) { p.text } else { p.text2 }
+            a.frame.icon(left, y + 10.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, ink)
+            let _ = a.say_at(left + 20.0, y + (34.0 - list.line) / 2.0, right - left - 20.0, r.label, list, ink)
+            a.frame.hit(left, y, w + 4.0, 34.0, r.act.clone(), r.label)
+        }
+        .HabitKey => a.paint_habit_key(left, right, top + 14.0, r.open)
+        .HabitNone => {
+            let y = top + 28.0 + 22.0
+            for i in 0..6u64 { a.paint_bead(left + 4.0 + 22.0 * i.to_f32(), y, 4.0) }
+            a.frame.rect(left + 4.0, y - 1.0, 22.0 * 5.0, 2.0, p.accent)
+            a.paint_strands(left, y, [Strand { x0: 118.0, x1: 140.0, dots: true }], [])
+            a.paint_habit_ring(left + 153.0, y, RING_R, false, false, STAYS)
+            let st = a.look.section()
+            let at = y + 22.0 + 22.0
+            let _ = a.say_at(left, at, right - left, r.label, st, p.text)
+            at += st.line + 6.0
+            let _ = a.say_at(left, at, right - left, r.detail, list, p.text2)
+            let _ = a.icon_pill(left, at + list.line + 18.0, Button { label: "New habit", icon: "plus", act: Act.HabitCard { page: NONE }, on: true }, true)
+        }
+        _ => {}
+    }
+}
+
+const KEYS_SAID: [str; 5] = ["Done", "Missed", "Not needed", "Paused or rest", "Press a day to change it"]
+
+/// Where each part of the key goes, and how many lines it takes. `own` is on a habit's own page.
+fn App.key_places(mut a: App, room: f32, own: bool) -> (Vec<(f32, u64)>, u64) {
+    let st = a.look.ts.ui
+    let out: Vec<(f32, u64)> = []
+    let x: f32 = 0.0
+    let line: u64 = 0
+    for i in 0..(if own { 5u64 } else { 4u64 }) {
+        let w = a.wide(KEYS_SAID[i], st) + (if i < 4 { 25.0 } else { 0.0 })
+        if x > 0.0 && x + w > room { x = 0.0; line += 1 }
+        out.push((x, line))
+        x += w + 20.0
+    }
+    (out, line + 1)
+}
+
+fn App.paint_habit_key(mut a: App, left: f32, right: f32, top: f32, own: bool) {
+    let p = a.look.pal
+    let st = a.look.ts.ui
+    let (at, _) = a.key_places(right - left, own)
+    for i in 0..at.len() {
+        let (dx, line) = at[i]
+        let x = left + dx
+        let y = top + line.to_f32() * (st.line + 4.0)
+        let middle = y + st.line / 2.0
+        match i {
+            0 => { a.frame.rect(x, middle - 1.0, 18.0, 2.0, p.accent); a.paint_bead(x + 9.0, middle, 4.0) }
+            1 => a.paint_cross(x + 9.0, middle, 10.5)
+            2 => a.frame.rect(x, middle - THREAD / 2.0, 18.0, THREAD, p.thread)
+            3 => a.paint_bars(x + 9.0, middle, 8.5, 2.0)
+            _ => {}
+        }
+        let _ = a.say_at(if i < 4 { x + 25.0 } else { x }, y, right - x, KEYS_SAID[i], st, p.text2)
+    }
+}
+
+// ---- today's, at the top of today's journal
+
+/// Today's habits over the day's notes, which they are no part of.
+fn App.journal_habits(mut a: App, p: u32, mut rows: Vec<Row>) {
+    if a.set.no_habits || a.at > 0 || a.g.pages[p.to_u64()].date != a.today || !a.g.pages[p.to_u64()].journal { return }
+    let (n, all) = a.habits_done()
+    if all > 0 { rows.push(Row { kind: .HabitToday, page: p, label: "Habits", detail: "$n of $all", open: !a.set.habits_folded }) }
+}
+
+const HABIT_LINE: f32 = 32.0
+const HABIT_LINES_AT: f32 = 36.0
+
+/// Where each of today's habits is: from the left, and on which line.
+fn App.chip_places(mut a: App) -> Vec<(u32, f32, u64, f32)> {
+    let (_, cw) = a.column()
+    let room = cw - 2.0 * a.gutter()
+    let out: Vec<(u32, f32, u64, f32)> = []
+    let x: f32 = 0.0
+    let line: u64 = 0
+    for p in a.habits_in(.Today) {
+        let run = a.habits.pages[p.to_u64()].run.cur
+        let w = std.f32.min(28.0 + a.wide(a.name(p), a.look.list()) + (if run > 0 { 8.0 + a.wide("$run", a.look.ts.ui) } else { 0.0 }), room)
+        if x > 0.0 && x + w > room { x = 0.0; line += 1 }
+        out.push((p, x, line, w))
+        x += w + 26.0
+    }
+    out
+}
+
+fn App.journal_habits_h(mut a: App, r: Row) -> f32 {
+    if !r.open { return HABIT_LINES_AT + 10.0 }
+    let all = a.chip_places()
+    let (_, _, last, _) = all[all.len() - 1]
+    HABIT_LINES_AT + (last + 1).to_f32() * (HABIT_LINE + 4.0) + 12.0
+}
+
+/// The one of today's habits that has the keys when they are on them.
+fn App.chip_on(a: App, all: [(u32, f32, u64, f32)]) -> u32 {
+    let (first, _, _, _) = all[0]
+    if a.focus is .Some(f) { if f.part.starts_with("chip ") { for (p, _, _, _) in all { if f.part[5..] == grove.core.lower(a.name(p)) { return p } } } }
+    first
+}
+
+fn App.chip_key(mut a: App, i: u64, k: str) -> bool {
+    if k == "Up" || k == "Down" { return false }
+    let all = a.chip_places()
+    let on = a.chip_on(all)
+    let at: u64 = 0
+    for n in 0..all.len() { let (p, _, _, _) = all[n]; if p == on { at = n } }
+    let to = match k { "Home" => 0, "End" => all.len() - 1, "Left" => if at > 0 { at - 1 } else { 0 }, _ => std.num.min(at + 1, all.len() - 1) }
+    let (p, _, _, _) = all[to]
+    a.ring = true
+    a.ring_tip = true
+    a.put_focus(i, "chip ${grove.core.lower(a.name(p))}")
+    true
+}
+
+fn App.paint_journal_habits(mut a: App, r: Row, left: f32, right: f32, top: f32) {
+    let p = a.look.pal
+    let small = a.look.ts.ui
+    let st = a.look.list()
+    let bold = st.weighted(600)
+    let w = a.wide(r.label, bold)
+    let all_w = w + 10.0 + a.wide(r.detail, small) + 24.0
+    let over = a.over(left, top, all_w, 30.0)
+    let _ = a.say_at(left, top + (30.0 - st.line) / 2.0, w + 2.0, r.label, bold, p.text)
+    let _ = a.say_at(left + w + 10.0, top + (30.0 - small.line) / 2.0 + 0.5, all_w, r.detail, small, p.text2)
+    a.frame.icon(left + all_w - 14.0, top + 8.0, 14.0, if r.open { "chevron-down" } else { "chevron-right" }, if over { p.text } else { p.text2 })
+    a.frame.hit(left, top, all_w, 30.0, Act.Toggle { what: "habits" }, "Habits")
+    a.frame.ring(Area { x: left - 4.0, y: top, w: all_w + 8.0, h: 30.0 }, 4.0, true)
+    if !r.open { return }
+    let all = a.chip_places()
+    let on = a.chip_on(all)
+    for (page, dx, line, cw) in all {
+        let .Some((h, k)) = a.habit_at(page) else { continue }
+        let (x, y) = (left + dx, top + HABIT_LINES_AT + line.to_f32() * (HABIT_LINE + 4.0))
+        let name = a.name(page)
+        let risk = habit_line(h, k, a.evening())
+        let age = a.habit_age(page)
+        let ring = a.over(x - 6.0, y, 32.0, HABIT_LINE)
+        let lit = !ring && a.over(x, y, cw, HABIT_LINE)
+        if ring { a.frame.rect(x - 4.0, y + 2.0, 28.0, 28.0, p.hover, 14.0) }
+        a.paint_habit_ring(x + 10.0, y + HABIT_LINE / 2.0, 10.0, k.done, risk.kind == .Risk, age)
+        let run = if k.cur > 0 { "${k.cur}" } else { "" }
+        let rw = if run.len() > 0 { a.wide(run, small) + 8.0 } else { 0.0 }
+        let room = cw - 28.0 - rw
+        let nw = a.say_at(x + 28.0, y + (HABIT_LINE - st.line) / 2.0, room + 1.0, name, st, if k.done && !lit { p.text2 } else { p.text })
+        if run.len() > 0 { let _ = a.say_at(x + 28.0 + std.f32.min(nw, room) + 8.0, y + (HABIT_LINE - small.line) / 2.0 + 0.5, rw, run, small, p.text2) }
+        a.frame.hit(x - 6.0, y, cw + 12.0, HABIT_LINE, Act.OpenPage { name: name.clone() }, name)
+        a.frame.ring(Area { x: x - 6.0, y: y, w: cw + 12.0, h: HABIT_LINE }, 4.0, true)
+        a.frame.name_hit("chip ${grove.core.lower(name)}", page != on)
+        if !a.tip_cut(x + 28.0, y, room, HABIT_LINE, name, st, room) { a.tip(x + 28.0, y, cw - 28.0, HABIT_LINE, if risk.kind == .Risk { risk.short[0].clone() } else if k.since is .Some(d) { "In a row since ${short_date(d, k.today)}" } else { how_often(h, k) }) }
+        a.frame.hit(x - 6.0, y, 32.0, HABIT_LINE, Act.HabitDay { page, day: k.today, on: !k.done }, "${if k.done { "Mark today not done" } else { "Mark today done" }}, $name")
+        a.frame.name_hit("tick ${grove.core.lower(name)}", true)
+        a.tip(x - 6.0, y, 32.0, HABIT_LINE, if k.done { "Mark today not done" } else { "Mark today done" }, "Space", true)
+    }
+}

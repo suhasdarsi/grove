@@ -11,7 +11,7 @@ const BAR: [(str, str); 9] = [
     ("Format", "bold italic strike code highlight - pageLink - >Turn_into toText toH1 toH2 toH3 toTask toQuote toCode <")
     ("Block", "cycleTask - moveUp moveDown - collapse expand - zoomIn zoomOut - openLink")
     ("View", "sidebar darkMode - focusMode typewriter blockFocus - textBigger textSmaller textActual - :fullScreen")
-    ("Go", "search - back forward - nextArea previousArea - journals dayBefore dayAfter goDay - tasks trash")
+    ("Go", "search - back forward - nextArea previousArea - journals dayBefore dayAfter goDay - tasks habits trash")
     ("Window", "")
     ("Help", "shortcuts")
 ]
@@ -63,9 +63,10 @@ fn App.typed_line(a: App) -> Option<Input> {
 
 fn App.edit_item_on(mut a: App, id: str) -> bool {
     let line = a.typed_line()
+    if a.habits.card is .Some(_) && line is .None { return false }
     let text: Option<Input> = if line is .Some(_) { line.clone() } else if a.edit is .Some(e) { .Some(e.input.clone()) } else { .None }
     match id {
-        "undo" => line is .None && (a.undo.len() > 0 || a.undoable_rename is .Some(_))
+        "undo" => line is .None && (a.undo.len() > 0 || a.gone_habit() || a.undoable_rename is .Some(_))
         "redo" => line is .None && a.redo.len() > 0
         "cut" | "copy" => if text is .Some(i) { !i.plain() } else { a.chosen is .Some(_) }
         "paste" => text is .Some(_) || a.chosen is .Some(_)
@@ -86,13 +87,15 @@ fn App.all_blocks(a: App) -> Option<(u32, u32)> {
 pub fn App.bar_state(mut a: App, full: bool) -> Vec<BarState> {
     let out: Vec<BarState> = []
     let held = a.held_up()
+    // The card of a habit keeps the keys, and the editing of its name.
+    let card = a.habits.card is .Some(_)
     for id in bar_ids() {
         let s = BarState { id: id.clone() }
         for e in EDITING { let (own, _, key) = e; if own == id { s.key = read_key(key); s.on = !held && a.edit_item_on(id) } }
         for c in COMMANDS {
             if c.id != id { continue }
             s.key = a.binding(c)
-            s.on = !held && a.enabled(id) && match id {
+            s.on = !held && !card && a.enabled(id) && match id {
                 "copyPage" => a.doc(a.page).top.len() > 0
                 "revealPage" => a.g.pages[a.page.to_u64()].has_file()
                 _ => true
@@ -118,6 +121,7 @@ pub fn App.choose_in_bar(mut a: App, id: str) {
         } else { a.key(read_key(key)) }
         return
     }
+    if a.habits.card is .Some(_) { return }
     a.menu = .None
     if a.screen == .Settings { match id { "search" | "goDay" | "sidebar" | "focusMode" | "typewriter" | "blockFocus" | "newPage" => a.go_back(), _ => {} } }
     a.stale = true

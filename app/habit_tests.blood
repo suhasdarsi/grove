@@ -1,0 +1,563 @@
+/// Habits: the list, a habit's own page, the card that makes one, and today's in the journal. What
+/// counts as a run is in `core/habit_tests.blood`.
+namespace grove.app
+
+const READ: str = "#Habit\nRepeat: every day\n\n- By the bed.\n- History\n\t- 2027-01: 1\n\t- 2026-12: 28, 29, 30, 31\n"
+const WRITE: str = "#Habit\nRepeat: every day\n\n- History\n\t- 2026-12: 28-31\n"
+const GYM: str = "#Habit\nRepeat: 3 times a week\n\n- History\n\t- 2026-12: 20, 22, 24, 27, 29, 31\n"
+const SWIM: str = "#Habit\nRepeat: every Sunday\nPaused: 2026-12-20\n\n- History\n\t- 2026-12: 6, 13\n"
+
+fn some_habits() -> Vec<(str, str)> { [("pages/Read.md", READ.clone()), ("pages/Write.md", WRITE.clone()), ("pages/Gym.md", GYM.clone()), ("pages/Swim.md", SWIM.clone()), ("pages/Plain.md", "- a note\n"), ("journals/2027_01_02.md", "- today\n")] }
+
+/// The habits, on Saturday, January 2, 2027, in the morning.
+fn at_habits(home: str, files: Vec<(str, str)>) -> Sit needs { World, std.sys.Env } fails { grove.core.Error } {
+    let h = begin(home, files)?
+    h.a.fixed_day = "2027-01-02"
+    h.a.fixed_hour = 9
+    h.a.listens = true
+    h.a.tick_clock()
+    h.a.run("habits")
+    h.go()
+    h
+}
+
+fn Sit.there(h: Sit, rel: str) -> bool needs { World } { (try std.os.exists("${h.dir}/$rel")) is .Ok(true) }
+
+fn Sit.asked(h: Sit, words: str) -> bool { if h.a.asking is .Some(q) { q.detail.contains(words) } else { false } }
+
+fn Sit.part(h: Sit) -> str { if h.a.focus is .Some(f) { f.part.clone() } else { "" } }
+
+fn Sit.habits(mut h: Sit) -> str { h.a.layout(); std.text.join([r.label.clone() for r in h.a.rows if r.kind == .Habit], ", ") }
+
+/// What a habit's row says under its name, in a wide column.
+fn Sit.says(mut h: Sit, name: str) -> str {
+    let p = h.a.page_named(name)
+    let .Some((k, r)) = h.a.habit_at(p) else { return "no habit" }
+    let l = habit_line(k, r, h.a.evening())
+    "${r.cur}: ${with_dot(l.long, if l.yes { "I did it yesterday" } else { "" })}"
+}
+
+test "the list has today's first, then the others, and opening it writes nothing" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        assert h.habits() == "Read, Write, Gym"
+        assert h.sees("0 of 2 done today") && h.sees("Saturday, January 2") && h.sees("Not today") && h.sees("1 paused") && !h.reads("Swim")
+        assert h.says("Read") == "5: 2 more makes 7 · since Dec 28"
+        assert h.says("Write") == "0: Start again · I did it yesterday"
+        assert h.says("Gym") == "6: 3 of 3 this week · since Dec 20"
+        assert h.says("Swim") == "2: Paused Dec 20 · your run is kept"
+        for f in some_habits() { assert h.file(f.0) == f.1 }
+        assert !h.there("pages/Habit.md")
+        assert h.press("1 paused") && h.habits() == "Read, Write, Gym, Swim"
+        // None of them is a task.
+        h.a.run("tasks")
+        assert h.a.read_tasks() == 0
+        clear_folder(home)
+    } }
+}
+
+test "Space ticks today, again takes it off, and undo and redo do the same" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.key("Down")
+        // The first row chosen has the keys' ring, so its menu opens from there.
+        h.key("Ctrl+Enter")
+        assert h.a.menu is .Some(_)
+        h.key("Escape")
+        h.type(" ")
+        let now = h.file("pages/Read.md")
+        assert now == READ.replace("2027-01: 1\n", "2027-01: 1, 2\n") && h.says("Read") == "6: Every day · since Dec 28" && h.sees("1 of 2 done today")
+        assert h.habits() == "Read, Write, Gym"
+        h.type(" ")
+        assert h.file("pages/Read.md") == READ
+        h.type(" ")
+        h.key("Cmd+z")
+        assert h.file("pages/Read.md") == READ && h.a.screen == .Habits
+        h.key("Shift+Cmd+z")
+        assert h.file("pages/Read.md") == now && h.a.screen == .Habits
+        // The seventh is a milestone, and its longest.
+        h.a.fixed_day = "2027-01-03"
+        h.a.tick_clock()
+        h.type(" ")
+        assert h.says("Read") == "7: 7 in a row. Your longest yet." && h.a.heard_last.0 == "Done. 7 in a row, your longest yet"
+        clear_folder(home)
+    } }
+}
+
+test "a day missed yesterday is filled in from its row" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        assert h.press("I did it yesterday")
+        assert h.says("Write") == "5: 2 more makes 7 · since Dec 28" && h.file("pages/Write.md") == "#Habit\nRepeat: every day\n\n- History\n\t- 2027-01: 1\n\t- 2026-12: 28-31\n"
+        h.key("Cmd+z")
+        assert h.file("pages/Write.md") == WRITE
+        h.a.habits.on = "Write"
+        h.type("y")
+        assert h.says("Write").starts_with("5: ")
+        h.type("y")
+        assert h.file("pages/Write.md") == WRITE
+        clear_folder(home)
+    } }
+}
+
+test "at six a run that today keeps says so, and at midnight the days move on" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.a.fixed_hour = 17
+        assert h.says("Read") == "5: 2 more makes 7 · since Dec 28"
+        h.a.fixed_hour = 18
+        assert h.says("Read") == "5: Today keeps 5 · since Dec 28" && h.says("Gym") == "6: 3 of 3 this week · since Dec 20"
+        h.a.fixed_hour = 0
+        h.a.fixed_day = "2027-01-03"
+        h.a.tick_clock()
+        h.go()
+        assert h.says("Read") == "0: Start again · I did it yesterday" && h.says("Gym") == "6: 1 more makes 7 · since Dec 20" && h.sees("Sunday, January 3")
+        clear_folder(home)
+    } }
+}
+
+test "a habit is made on the card, with its type, and undone" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, [("pages/Plain.md", "- a note\n")])?
+        assert h.sees("Start with one small habit")
+        h.type("n")
+        h.key("Enter")
+        assert h.sees("Give it a name.")
+        h.type("Stretch")
+        assert !h.sees("Give it a name.")
+        h.key("Tab")
+        h.key("Right")
+        h.key("Tab")
+        // Monday, Wednesday and Friday; then Tuesday too, and none of them.
+        h.key("Right")
+        h.type(" ")
+        h.key("Enter")
+        assert h.file("pages/Stretch.md") == "#Habit\nRepeat: every Mon, Tue, Wed, Fri\n\n"
+        assert h.file("pages/Habit.md") == "- Supertag fields\n  supertag-template:: true\n  supertag-icon:: target\n\t- Repeat:\n\t- Paused:\n\t\t- type: date\n\t- Retired:\n\t\t- type: date\n"
+        assert h.habits() == "Stretch" && h.a.habits.on == "Stretch" && h.sees("Nothing planned today.")
+        h.key("Cmd+z")
+        assert !h.there("pages/Stretch.md") && h.a.screen == .Habits && h.sees("Start with one small habit")
+        // Each way to say how often.
+        for x in [("Tab", "every day"), ("Tab Left", "3 times a week"), ("Tab Left Tab Left Left Left", "every week"), ("Tab Right Tab Space Right Right Space", "every Friday")] {
+            let (keys, want) = x
+            h.type("n")
+            h.type("Walk ${keys.len()}")
+            for k in std.text.split(keys, " ") { if k == "Space" { h.type(" ") } else { h.key(k) } }
+            h.key("Enter")
+            assert h.file("pages/Walk ${keys.len()}.md") == "#Habit\nRepeat: $want\n\n"
+        }
+        // Escape leaves the card and makes nothing.
+        h.type("n")
+        h.type("Never")
+        h.key("Escape")
+        assert h.a.habits.card is .None && !h.there("pages/Never.md")
+        clear_folder(home)
+    } }
+}
+
+test "a page that has the name can be made the habit, and a day or a habit cannot" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        for bad in ["Read", "2027-01-05", "Jan 5th, 2027"] {
+            h.type("n")
+            h.type(bad)
+            h.key("Enter")
+            assert h.a.habits.card is .Some(_) && !h.sees("Make it a habit")
+            h.key("Escape")
+        }
+        h.type("n")
+        h.type("plain")
+        h.key("Enter")
+        assert h.sees("There is already a page with this name.") && h.press("Make it a habit")
+        assert h.file("pages/Plain.md") == "#Habit\nRepeat: every day\n\n- a note\n" && h.habits() == "Plain, Read, Write, Gym"
+        h.key("Cmd+z")
+        assert h.file("pages/Plain.md") == "- a note\n"
+        clear_folder(home)
+    } }
+}
+
+test "a habit is renamed and planned anew from today, and both are undone" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.key("Down")
+        h.type("e")
+        assert h.sees("Change habit")
+        h.key("Cmd+a")
+        h.type("Read more")
+        h.key("Tab")
+        h.key("Right")
+        h.key("Enter")
+        let planned = h.file("pages/Read more.md")
+        assert planned == READ.replace("Repeat: every day", "Repeat: every Mon, Wed, Fri").replace("- History\n", "- History\n\t- Until 2027-01-01: every day\n")
+        assert h.a.screen == .Habits && h.a.habits.on == "Read more" && h.says("Read more") == "5: Next Monday · since Dec 28"
+        h.key("Cmd+z")
+        assert h.file("pages/Read more.md") == READ && h.a.screen == .Habits
+        h.key("Cmd+z")
+        assert h.file("pages/Read.md") == READ && h.habits().contains("Read,")
+        // The same again changes nothing, however it is written.
+        h.a.habits.on = "Write"
+        h.type("e")
+        h.key("Enter")
+        assert h.file("pages/Write.md") == WRITE
+        clear_folder(home)
+    } }
+}
+
+test "pausing, resuming, resting, retiring and deleting, each undone" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.key("Down")
+        h.type("p")
+        assert h.file("pages/Read.md") == READ.replace("every day\n", "every day\nPaused: 2027-01-02\n") && h.a.habits.on == "Read" && h.habits() == "Write, Gym, Read, Swim"
+        h.key("Cmd+z")
+        assert h.file("pages/Read.md") == READ && h.habits().starts_with("Read, ")
+        h.a.habits.on = "Swim"
+        h.type("p")
+        assert h.file("pages/Swim.md") == "#Habit\nRepeat: every Sunday\n\n- History\n\t- Paused 2026-12-20 to 2027-01-01\n\t- 2026-12: 6, 13\n"
+        h.key("Cmd+z")
+        assert h.file("pages/Swim.md") == SWIM
+        h.a.habits.on = "Read"
+        h.type("r")
+        assert h.file("pages/Read.md").contains("\t- Rest 2027-01-02\n") && h.says("Read") == "5: Rest today · since Dec 28"
+        h.type("r")
+        assert h.file("pages/Read.md") == READ
+        let p = h.a.page_named("Read")
+        h.a.act(Act.HabitMenu { page: p })
+        assert h.item("Retire")
+        assert h.file("pages/Read.md").contains("Retired: 2027-01-02\n") && h.says("Read") == "5: Retired Jan 2 · its days are kept" && h.sees("1 paused · 1 retired")
+        h.key("Cmd+z")
+        assert h.file("pages/Read.md") == READ
+        // Deleting asks, opens on Cancel, and offers to retire it.
+        h.a.act(Act.HabitMenu { page: p })
+        assert h.item("Delete…") && h.asked("Its page goes to Trash with its 5 days and its notes. You can put it back from there. To stop and keep it here, retire it.") && h.sees("Retire")
+        h.key("Enter")
+        assert h.there("pages/Read.md") && h.a.asking is .None
+        h.a.act(Act.HabitMenu { page: p })
+        assert h.item("Delete…") && h.press("Delete")
+        assert !h.there("pages/Read.md") && h.a.screen == .Habits && h.habits().starts_with("Write, Gym") && h.a.habits.on == "Write"
+        h.key("Cmd+z")
+        assert h.file("pages/Read.md") == READ && h.a.screen == .Habits && h.habits().starts_with("Read, Write")
+        clear_folder(home)
+    } }
+}
+
+test "a habit's page has its month under the keys, and its history folded after the notes" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.key("Down")
+        h.key("Enter")
+        assert h.a.screen == .Page && h.sees("In a row since Dec 28.") && h.sees("January 2027") && h.sees("Last 12 months") && !h.reads("2026-12: 28") && h.reads("By the bed.")
+        // To the month: its keys go by day and by week, and by month.
+        let n: u64 = 0
+        while n < 20 && !h.part().starts_with("day ") { h.key("Tab"); n += 1 }
+        assert h.part() == "day ${day_number("2027-01-02")}"
+        h.key("Left")
+        h.key("Left")
+        h.key("Up")
+        h.type(" ")
+        assert h.file("pages/Read.md") == READ.replace("28, 29", "24, 28, 29") && h.sees("December 2026")
+        h.type(" ")
+        assert h.file("pages/Read.md") == READ
+        h.key("PageUp")
+        assert h.sees("November 2026")
+        h.key("PageDown")
+        h.key("PageDown")
+        h.key("Right")
+        h.key("Down")
+        assert h.sees("January 2027")
+        // The button marks today, and says it is done.
+        assert h.press("Mark today done") && h.file("pages/Read.md").contains("2027-01: 1, 2\n") && h.sees("Done today")
+        h.key("Cmd+z")
+        assert h.file("pages/Read.md") == READ
+        // History opens, and writes nothing.
+        assert h.press("History") && h.reads("2026-12: 28, 29, 30, 31") && h.file("pages/Read.md") == READ
+        assert h.press("History") && !h.reads("2026-12: 28, 29, 30, 31")
+        // Nothing of the notes is joined to what is not seen, or put into it.
+        assert h.at("By the bed.")
+        h.key("End")
+        h.key("Delete")
+        assert h.file("pages/Read.md") == READ
+        h.key("Enter")
+        h.type("Or outside")
+        assert h.file("pages/Read.md") == READ.replace("- History", "- Or outside\n- History")
+        clear_folder(home)
+    } }
+}
+
+test "writing on a habit with no notes goes before its history" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, [("pages/Write.md", "#Habit\nRepeat: now and then\n\n- History\n\t- 2026-12: 28-31, 32\n")])?
+        h.page("Write")
+        assert h.sees("“now and then” is not a repeat") && h.sees("Twig cannot read “2026-12: 28-31, 32”")
+        assert h.press("Start writing")
+        h.type("one")
+        assert h.file("pages/Write.md") == "#Habit\nRepeat: now and then\n\n- one\n- History\n\t- 2026-12: 28-31, 32\n"
+        clear_folder(home)
+    } }
+}
+
+test "a line of the history that is searched for opens it" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        let p = h.a.page_named("Read")
+        let past = h.a.doc(p).history() ?? NONE
+        h.a.open_block(p, h.a.doc(p).children(past)[1])
+        h.go()
+        assert h.reads("2026-12: 28, 29, 30, 31") && h.a.chosen is .Some(_)
+        clear_folder(home)
+    } }
+}
+
+test "today's habits are over today's notes, and the journal is not written" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.a.run("journals")
+        h.go()
+        assert h.sees("0 of 2") && h.sees("Write") && !h.sees("Gym")
+        assert h.press("Mark today done, Read") && h.sees("1 of 2") && h.file("pages/Read.md").contains("2027-01: 1, 2\n") && h.file("journals/2027_01_02.md") == "- today\n"
+        let n: u64 = 0
+        while n < 20 && !h.part().starts_with("chip ") { h.key("Tab"); n += 1 }
+        h.key("Right")
+        h.type(" ")
+        assert h.sees("2 of 2") && h.file("pages/Write.md").contains("2027-01: 2\n") && h.a.screen == .Journal
+        h.type(" ")
+        h.key("Enter")
+        assert h.a.screen == .Page && h.a.name(h.a.page) == "Write" && h.file("pages/Write.md") == WRITE
+        h.a.run("journals")
+        h.go()
+        h.a.act(Act.Toggle { what: "habits" })
+        assert !h.sees("Write") && h.sees("1 of 2") && h.a.set.habits_folded
+        // Yesterday has none, and the switch takes them away.
+        h.a.run("dayBefore")
+        h.go()
+        assert !h.sees("1 of 2")
+        h.a.run("journals")
+        h.a.act(Act.PrefFlag { key: "noHabitsToday", on: true })
+        h.go()
+        assert !h.sees("1 of 2") && h.file("journals/2027_01_02.md") == "- today\n"
+        clear_folder(home)
+    } }
+}
+
+test "a screen reader hears each habit, its days and its card" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, [("pages/Read.md", "#Habit\nRepeat: every day\n- History\n\t- 2026-12: 1-9, 13-31\n"), ("pages/Gym.md", GYM.clone())])?
+        let all = std.text.join(h.heard_tree(), "|")
+        assert all.contains("heading Today, Saturday, January 2") && all.contains("heading Not today")
+        assert all.contains("button Read, Not done today, your run was 19, Every day, Last: missed January 1, 1 of 2")
+        assert all.contains("button Gym, Not needed today, 6 in a row since December 20, 3 of 3 this week, 2 of 2")
+        assert all.contains("button I did it yesterday, Read") && all.contains("button Mark today done, Read") && all.contains("Habits, 1 left today")
+        h.page("Read")
+        let all = std.text.join(h.heard_tree(), "|")
+        assert all.contains("words 0 in a row, longest 19, 28 days in all") && all.contains("words Your last run was 19. Then: missed Jan 1.")
+        assert all.contains("button Friday, January 1, missed") && all.contains("button December, 28 days done") && all.contains("button Month before")
+        h.a.run("habits")
+        h.go()
+        h.type("n")
+        let all = std.text.join(h.heard_tree(), "|")
+        assert all.contains("dialog New habit") && all.contains("line What will you do?") && all.contains("button How often? Every day, selected, 1 of 3") && all.contains("button Start habit")
+        clear_folder(home)
+    } }
+}
+
+test "another program's change leaves the card, what is typed on it and the chosen habit" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.a.habits.on = "Gym"
+        h.type("n")
+        h.type("Str")
+        grove.core.write_atomic("${h.dir}/pages/Read.md", READ.replace("2027-01: 1", "2027-01: 1, 2"))?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.says("Read").starts_with("6: ")
+        h.type("etch")
+        h.key("Enter")
+        assert h.there("pages/Stretch.md") && h.a.habits.on == "Stretch"
+        h.key("Escape")
+        h.a.habits.on = "Gym"
+        grove.core.write_atomic("${h.dir}/pages/Read.md", READ.clone())?
+        h.a.watch_at = 0
+        h.a.watch()
+        h.go()
+        assert h.a.habits.on == "Gym" && h.a.screen == .Habits
+        clear_folder(home)
+    } }
+}
+
+test "deleting the type says what becomes of the habits" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.a.act(Act.AskDeleteTag { tag: "Habit" })
+        h.go()
+        assert h.asked(NO_HABITS)
+        clear_folder(home)
+    } }
+}
+
+/// Each thing a row can say under a habit's name.
+fn every_line() -> Vec<(str, str)> {
+    let days = "- History\n\t- 2026-12: "
+    [
+        ("pages/A new.md", "#Habit\nRepeat: every day\n"),
+        ("pages/B slip.md", "#Habit\nRepeat: every other blue moon\n"),
+        ("pages/C yesterday.md", "#Habit\nRepeat: every day\n\n${days}28-31\n"),
+        ("pages/D gave up.md", "#Habit\nRepeat: every day\n\n${days}1-12\n"),
+        ("pages/E lost.md", "#Habit\nRepeat: 3 times a week\n\n$days 6, 7, 8, 13, 14, 15, 20, 21, 22, 27\n"),
+        ("pages/F last week.md", "#Habit\nRepeat: 3 times a week\n\n$days 6, 7, 8, 13, 14, 15, 20\n"),
+        ("pages/G this week.md", "#Habit\nRepeat: 3 times a week\n\n$days 20, 21, 22, 27, 28, 29\n"),
+        ("pages/H today.md", "#Habit\nRepeat: 3 times a week\n\n$days 20, 21, 22, 27, 28\n"),
+        ("pages/I going.md", "#Habit\nRepeat: every day\n\n${days}1-31\n"),
+        ("pages/J Sunday.md", "#Habit\nRepeat: every Sunday\n\n$days 6, 13, 20, 27\n"),
+        ("pages/K paused.md", "#Habit\nRepeat: every day\nPaused: 2025-12-20\n\n- History\n\t- 2025-12: 10-19\n"),
+        ("pages/L retired.md", "#Habit\nRepeat: every day\nRetired: 2025-12-20\n\n- History\n\t- 2025-12: 10-19\n"),
+        ("pages/M long ago.md", "#Habit\nRepeat: every Wednesday\n\n- History\n\t- 2025-12: 10\n"),
+        ("pages/N milestone.md", "#Habit\nRepeat: every day\n\n- History\n\t- 2027-01: 1, 2\n\t- 2026-12: 27-31\n"),
+    ]
+}
+
+test "each line under a habit's name has words that fit the narrowest window in the widest letters" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, every_line())?
+        h.a.set.text_font = "Paper Mono"
+        h.a.restyle()
+        let st = h.a.look.ts.ui
+        let most = h.a.wide("Did it yesterday", st)
+        for evening in [false, true] {
+            for f in every_line() {
+                let (path, _) = f
+                let name = "${path[6..path.len() - 3]}"
+                let .Some((k, r)) = h.a.habit_at(h.a.page_named(name)) else { assert name == "a habit"; continue }
+                let l = habit_line(k, r, evening)
+                if l.yes { continue }
+                let least = l.short[l.short.len() - 1].clone()
+                // The hourglass stands before a run that today keeps.
+                let room = most - (if l.kind == .Risk { 19.0 } else { 0.0 })
+                assert (name.clone(), least.clone(), h.a.wide(least, st) <= room) == (name, least, true)
+            }
+        }
+        clear_folder(home)
+    } }
+}
+
+fn Sit.make(mut h: Sit, name: str) needs { World } { h.type("n"); h.type(name); h.key("Enter") }
+
+test "undo takes back a habit just made only in its turn" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        // Ticked, then the tick goes first, then the habit, then what was done before it was made.
+        h.a.choose_habit(h.a.page_named("Read"))
+        h.type(" ")
+        h.make("Stretch")
+        h.type(" ")
+        h.key("Cmd+z")
+        assert h.file("pages/Stretch.md") == "#Habit\nRepeat: every day\n\n"
+        assert h.a.edit_item_on("undo")
+        h.key("Cmd+z")
+        assert !h.there("pages/Stretch.md") && h.file("pages/Read.md") != READ
+        h.key("Cmd+z")
+        assert !h.there("pages/Stretch.md") && h.file("pages/Read.md") == READ
+        // Another one renamed after it: undo gives that its name back.
+        h.make("Stretch")
+        h.type(" ")
+        h.a.choose_habit(h.a.page_named("Read"))
+        h.type("e")
+        h.key("Cmd+a")
+        h.type("Reading")
+        h.key("Enter")
+        assert h.there("pages/Reading.md")
+        h.key("Cmd+z")
+        assert h.there("pages/Stretch.md") && h.there("pages/Read.md") && !h.there("pages/Reading.md")
+        // One deleted after it, its notice gone: the one made stays.
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "Write" } })
+        h.go()
+        h.a.now += 60_000
+        h.key("Cmd+z")
+        assert h.there("pages/Stretch.md")
+        // With as many steps as are kept, a tick is still what goes.
+        h.a.act(Act.Do { effect: Effect.TrashPage { name: "Stretch" } })
+        h.go()
+        h.a.choose_habit(h.a.page_named("Read"))
+        for _ in 0..MAX_UNDO + 1 { h.type(" ") }
+        h.make("Stretch")
+        h.type(" ")
+        h.key("Cmd+z")
+        assert h.file("pages/Stretch.md") == "#Habit\nRepeat: every day\n\n"
+        clear_folder(home)
+    } }
+}
+
+test "a repeat no habit can use is kept until another is chosen" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let was = "#Habit\nRepeat: every month\n\n- History\n\t- 2026-12: 30\n"
+        let h = at_habits(home, [("pages/Rent.md", was.clone())])?
+        h.a.choose_habit(h.a.page_named("Rent"))
+        h.type("e")
+        assert h.reads("Habits cannot use “every month”. Choose how often.")
+        h.key("Cmd+a")
+        h.type("Rent day")
+        h.key("Enter")
+        assert h.file("pages/Rent day.md") == was
+        h.type("e")
+        h.key("Tab")
+        h.key("Right")
+        h.key("Enter")
+        assert h.file("pages/Rent day.md") == "#Habit\nRepeat: every day\n\n- History\n\t- Until 2027-01-01: every month\n\t- 2026-12: 30\n"
+        h.page("Rent day")
+        h.a.layout()
+        assert !h.reads("Twig cannot read")
+        clear_folder(home)
+    } }
+}
+
+test "the menu bar waits for the card, and the history keeps its place under the notes" {
+    provide { World } { provide { std.sys.Env.Test } {
+        let home = made_home()?
+        let h = at_habits(home, some_habits())?
+        h.type("n")
+        h.type("Str")
+        h.a.choose_in_bar("search")
+        assert h.a.menu is .None && h.a.habits.card is .Some(_)
+        for s in h.a.bar_state(false) { if s.id == "search" || s.id == "newPage" { assert !s.on } }
+        h.key("Tab")
+        assert !h.a.edit_item_on("selectAll")
+        h.key("Shift+Tab")
+        h.key("Cmd+a")
+        h.type("Stretch")
+        h.key("Enter")
+        // A note that says History is a note while it is written.
+        h.page("Stretch")
+        h.a.act(Act.StartWriting { page: h.a.page_named("Stretch") })
+        h.go()
+        h.type("History")
+        h.a.stale = true
+        h.a.layout()
+        assert h.a.edit is .Some(_) && [r.label.clone() for r in h.a.rows if r.kind == .HabitFold].len() == 0
+        // The last note does not go past it.
+        h.page("Read")
+        let p = h.a.page_named("Read")
+        h.a.edit_at(p, h.a.doc(p).top[1], 0)
+        h.a.move_blocks(false)
+        h.go()
+        assert h.file("pages/Read.md") == READ
+        clear_folder(home)
+    } }
+}

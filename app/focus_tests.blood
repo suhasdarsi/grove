@@ -84,7 +84,7 @@ test "lists, tables, the definition and Settings are walked in their own order" 
         for t in ["General", "Appearance", "Library", "About"] {
             h.a.go(.Settings); h.a.act(Act.Tab { name: t.clone() }); h.go()
             let got = in_line(h.walk("Tab"))
-            assert got.contains(match t { "General" => "choice Open on launch | Show due tasks on Today", "Appearance" => "choice Color scheme | Animations | Note font | Interface font | choice Text size | Show link brackets", "Library" => "Show in Finder | Choose… | Open shared folder… | Copy to iCloud…", _ => "Open | Check for updates | Check for updates automatically" })
+            assert got.contains(match t { "General" => "choice Open on launch | Show due tasks on Today | Show habits on Today", "Appearance" => "choice Color scheme | Animations | Note font | Interface font | choice Text size | Show link brackets", "Library" => "Show in Finder | Choose… | Open shared folder… | Copy to iCloud…", _ => "Open | Check for updates | Check for updates automatically" })
             assert got.contains("settings | side $t")
         }
         clear_folder(home)

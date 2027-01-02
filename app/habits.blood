@@ -1,0 +1,499 @@
+/// Habits: the pages tagged `#Habit`, each with the days it was done on a thread and how many of
+/// them are in a row (`core/habit.blood` reads and counts them). What is here is which there are,
+/// what is said of each, and what ticking, pausing and the rest change on its page. The list is
+/// drawn by `habit_row.blood`, a habit's own page by `habit_page.blood`.
+namespace grove.app
+
+/// A page as a habit, as its text was at `turn` of its reading `read`, worked out for `run.today`.
+pub struct HabitPage { turn: u64 = 0, read: u64 = 0, known: bool = false, habit: Option<grove.core.Habit> = .None, run: grove.core.Run = grove.core.Run { today: 0 } }
+
+/// What a habit's own page shows: the month (its first day; 0 is today's), the day the keys are on
+/// (0 is today), and whether History is open.
+@derive(Copy)
+pub struct HabitView { month: i64 = 0, day: i64 = 0, history: bool = false }
+
+pub struct HabitState {
+    pages: Vec<HabitPage> = []
+    /// The change of the notes they were last read at, and the day they were worked out for.
+    turn: i64 = -1
+    today: i64 = 0
+    /// The habits, by name.
+    list: Vec<u32> = []
+    /// The chosen one's name, and which of the list's rows it has: another takes its place there.
+    on: str = ""
+    nth: u64 = 0
+    /// Those paused and retired are listed.
+    open: bool = false
+    /// The habit whose tick of today is being drawn, and when that began.
+    of: str = ""
+    from: i64 = 0
+    views: Map<str, HabitView> = Map.new<str, HabitView>()
+    card: Option<HabitCard> = .None
+    /// The card is being painted: the pointer is on nothing under it.
+    on_card: bool = false
+    /// A habit was just deleted here, and nothing was changed since.
+    just_gone: bool = false
+    /// The page going to Trash is a habit whose making is undone.
+    unmade: bool = false
+}
+
+/// What stays when the notes are read anew: all but what was worked out of them.
+fn HabitState.held(s: HabitState) -> HabitState {
+    HabitState { on: s.on.clone(), nth: s.nth, open: s.open, views: s.views.clone(), card: s.card.clone(), just_gone: s.just_gone }
+}
+
+/// Where a habit is in the list.
+@derive(Copy, Eq, Show)
+enum HabitGroup { Today, Free, Paused, Retired }
+
+/// From this hour a habit of today that is not done yet says so.
+const EVENING: i64 = 18
+/// What a tick takes, and one that comes to a milestone.
+const HABIT_TICK: i64 = 420
+const MILE_TICK: i64 = 800
+
+fn App.today_n(a: App) -> i64 { day_number(a.today) }
+
+fn App.evening(a: App) -> bool {
+    let hour = if a.fixed_hour >= 0 { a.fixed_hour } else { (((a.now / 1000 + a.offset) % 86_400 + 86_400) % 86_400) / 3600 }
+    hour >= EVENING
+}
+
+/// Reads again each page changed since it was last read, and works them out anew on a new day.
+fn App.read_habits(mut a: App) {
+    let today = a.today_n()
+    if a.habits.turn == a.turns.to_i64() && a.habits.today == today { return }
+    a.habits.turn = a.turns.to_i64()
+    a.habits.today = today
+    while a.habits.pages.len() < a.g.pages.len() { a.habits.pages.push(HabitPage {}) }
+    let list: Vec<(str, u32)> = []
+    for i in 0..a.g.pages.len() {
+        let f = a.files[i]
+        let (turn, read) = (f.turn, f.read)
+        let k = a.habits.pages[i]
+        if !k.known || k.turn != turn || k.read != read {
+            let habit = if a.g.pages[i].journal { Option<grove.core.Habit>.None } else { a.g.pages[i].doc.habit(a.g.format) }
+            let run = if habit is .Some(h) { h.run(today) } else { grove.core.Run { today } }
+            a.habits.pages[i] = HabitPage { turn, read, known: true, habit: move habit, run: move run }
+        } else if k.run.today != today { if k.habit is .Some(h) { let run = h.run(today); a.habits.pages[i].run = move run } }
+        if a.habits.pages[i].habit is .Some(_) && a.is_real(i.to_u32()) { list.push((grove.core.lower(a.g.pages[i].name), i.to_u32())) }
+    }
+    list.sort_by { x, y => std.text.cmp(x.0, y.0) }
+    a.habits.list = [p for (_, p) in list]
+}
+
+fn App.is_habit(mut a: App, p: u32) -> bool { a.read_habits(); p.to_u64() < a.habits.pages.len() && a.habits.pages[p.to_u64()].habit is .Some(_) }
+
+/// A habit with what its days come to.
+fn App.habit_at(mut a: App, p: u32) -> Option<(grove.core.Habit, grove.core.Run)> {
+    if !a.is_habit(p) { return .None }
+    let k = a.habits.pages[p.to_u64()]
+    if k.habit is .Some(h) { .Some((h.clone(), k.run.clone())) } else { .None }
+}
+
+fn stopped(since: Option<i64>, today: i64) -> bool { if since is .Some(d) { d <= today } else { false } }
+
+fn group_of(h: grove.core.Habit, r: grove.core.Run) -> HabitGroup {
+    if stopped(h.retired, r.today) { .Retired } else if stopped(h.paused, r.today) { .Paused } else if r.planned { .Today } else { .Free }
+}
+
+fn App.habit_group(a: App, p: u32) -> HabitGroup {
+    let k = a.habits.pages[p.to_u64()]
+    if k.habit is .Some(h) { group_of(h, k.run) } else { .Free }
+}
+
+/// The habits of one group, by name.
+fn App.habits_in(mut a: App, g: HabitGroup) -> Vec<u32> {
+    a.read_habits()
+    [p for p in a.habits.list if a.habit_group(p) == g]
+}
+
+/// How many of today's are done, and how many there are.
+fn App.habits_done(mut a: App) -> (u64, u64) {
+    let all = a.habits_in(.Today)
+    let n: u64 = 0
+    for p in all { if a.habits.pages[p.to_u64()].run.done { n += 1 } }
+    (n, all.len())
+}
+
+fn App.habits_left(mut a: App) -> u64 { let (n, all) = a.habits_done(); all - n }
+
+// ---- in words
+
+/// "Dec 14", with its year once that is a year ago.
+fn short_date(day: i64, today: i64) -> str {
+    let (y, m, d) = day_parts(day_iso(day))
+    if today - day >= 365 { "${MONTHS[m - 1][..3]} $d, $y" } else { "${MONTHS[m - 1][..3]} $d" }
+}
+
+fn long_date(day: i64, today: i64) -> str {
+    let (y, m, d) = day_parts(day_iso(day))
+    if today - day >= 365 { "${MONTHS[m - 1]} $d, $y" } else { "${MONTHS[m - 1]} $d" }
+}
+
+/// "Saturday, January 2".
+fn full_day(day: i64) -> str {
+    let (_, m, d) = day_parts(day_iso(day))
+    "${WEEKDAYS[grove.core.week_day(day)]}, ${MONTHS[m - 1]} $d"
+}
+
+/// How often, and for a number of times how far this week is.
+fn how_often(h: grove.core.Habit, r: grove.core.Run) -> str {
+    if h.plan is .None { return grove.core.plan_problem(h.repeat) }
+    if r.times > 0 { return "${r.week} of ${r.times} this week" }
+    // Several days are said in the order they were written.
+    let n = if h.plan is .Some(x) { x.days.len() } else { 7 }
+    if n > 1 && n < 5 { return capital(grove.core.trim(h.repeat).to_owned()) }
+    if grove.core.read_repeat(h.repeat) is .Some(x) { x.label() } else { h.repeat.clone() }
+}
+
+/// The next day it is planned on: "tomorrow", "Monday"; nothing for a number of times a week.
+fn next_planned(h: grove.core.Habit, today: i64) -> str {
+    let .Some(p) = h.plan else { return "" }
+    for d in today + 1..today + 8 { if p.days.contains(grove.core.week_day(d)) { return if d == today + 1 { "tomorrow" } else { WEEKDAYS[grove.core.week_day(d)].clone() } } }
+    ""
+}
+
+@derive(Copy, Eq, Show)
+enum LineKind { Plain, Mile, Lost, Risk }
+
+/// The line under a habit's name: each way to say it, the longest first (`long` is for a wide
+/// column alone), and whether "I did it yesterday" follows.
+struct HabitLine { kind: LineKind = LineKind.Plain, long: str = "", short: Vec<str> = [], yes: bool = false }
+
+fn said_of(long: str, short: str, kind: LineKind = LineKind.Plain) -> HabitLine { HabitLine { kind, long: long.clone(), short: [short.clone()] } }
+
+/// With a shorter way to say it, for the widest letters in the narrowest window.
+fn HabitLine.or(l: HabitLine, shorter: str) -> HabitLine { let all = l.short.clone(); all.push(shorter.clone()); HabitLine { kind: l.kind, long: l.long.clone(), short: all, yes: l.yes } }
+
+/// "Since Dec 2025", where the whole date has no room.
+fn since_month(since: Option<i64>) -> str {
+    let .Some(d) = since else { return "" }
+    let (y, m, _) = day_parts(day_iso(d))
+    "Since ${MONTHS[m - 1][..3]} $y"
+}
+
+/// `a · b`, or the one there is.
+fn with_dot(a: str, b: str) -> str { if b.len() == 0 { a.clone() } else if a.len() == 0 { b.clone() } else { "$a · $b" } }
+
+/// What ended the run of a habit that has none, most telling first.
+fn no_run_line(h: grove.core.Habit, r: grove.core.Run) -> HabitLine {
+    let next = next_planned(h, r.today)
+    let then = if r.planned { "start again" } else if next.len() > 0 { "next $next" } else { "" }
+    if r.mends { return HabitLine { yes: true, long: capital(then), short: [""] } }
+    let sunday = r.today - grove.core.week_day(r.today).to_i64()
+    if r.weeks.len() > 0 {
+        let w = r.weeks[r.weeks.len() - 1]
+        if r.ended == .Some(w.to) && w.to == sunday - 1 { let s = "${w.n} of ${w.of} last week"; return said_of(with_dot(s, then), s).or("${w.n} of ${w.of}") }
+    }
+    let done = r.last_done ?? r.today
+    let s = "Last done ${short_date(done, r.today)}"
+    let less = "Last done ${day_parts(day_iso(done)).0}"
+    if r.breaks.len() > 0 {
+        let b = r.breaks[r.breaks.len() - 1]
+        if b.from > done {
+            if b.n == 1 { s = "Missed ${if b.from == r.today - 1 { "yesterday" } else { short_date(b.from, r.today) }}"; less = "Missed 1 day" }
+            else if b.n > 3 { return said_of(with_dot(s, then), "Missed ${b.n} days") }
+        }
+    }
+    said_of(with_dot(s, then), s).or(less)
+}
+
+/// What the line under a habit's name says: the first of these that fits it.
+fn habit_line(h: grove.core.Habit, r: grove.core.Run, evening: bool) -> HabitLine {
+    let today = r.today
+    if r.done && grove.core.is_milestone(r.cur) {
+        let s = "${r.cur} in a row."
+        return if r.cur >= r.best { HabitLine { kind: .Mile, long: "$s Your longest yet.", short: ["$s Your longest yet.", "Your longest yet.", s] } } else { said_of(s, s, .Mile) }
+    }
+    if r.done && r.total == 1 { return HabitLine { long: "Day one. See you tomorrow.", short: ["Day one. See you tomorrow.", "Day one."] } }
+    if stopped(h.retired, today) { let s = "Retired ${short_date(h.retired ?? today, today)}"; return said_of(with_dot(s, "its days are kept"), s).or("Retired") }
+    if stopped(h.paused, today) { let s = "Paused ${short_date(h.paused ?? today, today)}"; return said_of(with_dot(s, if r.cur > 0 { "your run is kept" } else { "" }), s).or("Paused") }
+    if r.lost {
+        let n = "${r.week} of ${r.times}"
+        return said_of("${r.cur} ends ${if r.left == 1 { "tonight" } else { "on Saturday" }} · $n this week", "Ends ${if r.left == 1 { "tonight" } else { "Saturday" }}: $n", .Lost).or("Ends ${if r.left == 1 { "tonight" } else { "Saturday" }}")
+    }
+    let since = if r.since is .Some(d) { "since ${short_date(d, today)}" } else { "" }
+    if r.cur >= 2 && !r.done {
+        if r.must { let s = "Today makes ${r.week + 1} of ${r.times}"; return said_of(with_dot(s, "keeps ${r.cur}"), s, .Risk).or("Today: ${r.week + 1} of ${r.times}") }
+        if r.planned && r.times == 0 && evening { let s = "Today keeps ${r.cur}"; return said_of(with_dot(s, since), s, .Risk).or("Keep ${r.cur}") }
+    }
+    let how = how_often(h, r)
+    if h.plan is .None { return said_of(how, how).or("Can't be read") }
+    if r.total == 0 { return said_of("$how · today can be day one", "Today can be day one").or("No days yet") }
+    if r.cur == 0 { return no_run_line(h, r) }
+    let more = grove.core.next_milestone(r.cur) - r.cur
+    if r.planned && !r.done && more <= 3 && r.cur > 3 { let s = "$more more makes ${r.cur + more}"; return said_of(with_dot(s, since), s).or("$more more") }
+    if h.off_at(today) is .Some(_) { return said_of(with_dot("Rest today", since), capital(since)).or(since_month(r.since)) }
+    if r.times > 0 {
+        let old = if r.since is .Some(d) { today - d >= 365 } else { false }
+        return said_of(with_dot(how, since), if old { capital(since) } else { "${r.week} of ${r.times}, $since" }).or(if old { since_month(r.since) } else { capital(since) })
+    }
+    let next = next_planned(h, today)
+    said_of(with_dot(if r.planned || next.len() == 0 { how } else { "Next $next" }, since), capital(since)).or(since_month(r.since))
+}
+
+/// The miss, short weeks or pause that ended last, with the day it did: for the page's line, or
+/// for a screen reader with the months in full.
+fn last_event(r: grove.core.Run, full: bool) -> Option<(str, bool)> {
+    let best: i64 = 0
+    let out: Option<(str, bool)> = .None
+    if r.breaks.len() > 0 {
+        let b = r.breaks[r.breaks.len() - 1]
+        best = b.to
+        out = .Some((if b.n == 1 { "missed ${day_in(b.from, r.today, full)}" } else { "${b.n} days missed, ${day_in(b.from, r.today, full)} to ${day_in(b.to, r.today, full)}" }, false))
+    }
+    if r.short_weeks() is .Some(w) { if out is .None || w.to > best {
+        best = w.to
+        let last = r.weeks[r.weeks.len() - 1]
+        out = .Some((if w.n > 1 { "${w.n} short weeks, ${day_in(w.from, r.today, full)} to ${day_in(w.to, r.today, full)}" } else { "${last.n} of ${last.of} in the week to ${day_in(w.to, r.today, full)}" }, false))
+    } }
+    if r.pauses.len() > 0 {
+        let q = r.pauses[r.pauses.len() - 1]
+        if out is .None || q.to > best {
+            out = .Some((if q.to >= r.today { "paused since ${day_in(q.from, r.today, full)}" } else if q.from == q.to { "paused ${day_in(q.from, r.today, full)}" } else { "paused ${day_in(q.from, r.today, full)} to ${day_in(q.to, r.today, full)}" }, true))
+        }
+    }
+    out
+}
+
+fn day_in(d: i64, today: i64, full: bool) -> str { if full { long_date(d, today) } else { short_date(d, today) } }
+
+/// What happened last, on the habit's page: since when the run goes on, then what was before it.
+fn habit_story(r: grove.core.Run) -> str {
+    let now = if r.since is .Some(d) { "In a row since ${short_date(d, r.today)}." } else if r.last > 0 { "Your last run was ${r.last}." } else { "" }
+    let .Some((what, pause)) = last_event(r, false) else { return now }
+    if !pause { return "$now ${if r.cur > 0 { "Before that" } else { "Then" }}: $what." }
+    if what.starts_with("paused since") { return "$now ${capital(what)}.${if r.cur > 0 { " Your run is kept." } else { "" }}" }
+    "$now ${capital(what)}${if r.cur > 0 { ", and the run went on" } else { "" }}."
+}
+
+/// A habit in words: how today is, its run, any warning, how often, and the last miss or pause.
+fn App.habit_said(mut a: App, p: u32) -> str {
+    let .Some((h, r)) = a.habit_at(p) else { return a.name(p) }
+    let g = group_of(h, r)
+    let out = after_name(a.name(p), if g == .Retired { "Retired" } else if r.done { "Done today" } else if g == .Today { "Not done today" } else { "Not needed today" })
+    out = after_name(out, if r.since is .Some(d) { "${r.cur} in a row since ${long_date(d, r.today)}" } else if r.last > 0 { "your run was ${r.last}" } else { "no run yet" })
+    let line = habit_line(h, r, a.evening())
+    if line.kind == .Risk || line.kind == .Lost { out = after_name(out, std.text.split(line.long, " · ")[0].clone()) }
+    out = after_name(out, how_often(h, r))
+    if last_event(r, true) is .Some((what, _)) { out = after_name(out, "Last: $what") }
+    out
+}
+
+/// What a day was, in a word.
+fn day_word(h: grove.core.Habit, r: grove.core.Run, day: i64) -> str {
+    match r.mark(day) {
+        .Some(.Kept) => "done"
+        .Some(.Missed) | .Some(.Gone) => "missed"
+        .Some(.Paused) => "paused"
+        .Some(.Rest) => "rest day"
+        .Some(.Todo) => "not done yet"
+        .Some(.Free) => if h.by_week(day) { "not done" } else { "not planned" }
+        .None => ""
+    }
+}
+
+// ---- what is done to one
+
+/// Ticks a day of a habit, or takes the tick off.
+fn App.tick_habit(mut a: App, p: u32, day: i64, on: bool) {
+    let today = a.today_n()
+    if !a.is_habit(p) || day > today { return }
+    a.choose_habit(p)
+    if !a.change_quiet(p, { mut d => try { let _ = d.set_habit_day(day, on)?; "" } catch { e => e.message.clone() } }) { return }
+    let .Some((_, r)) = a.habit_at(p) else { return }
+    let when = if day == today { "" } else { " on ${short_date(day, today)}" }
+    let more = if on && day == today && grove.core.is_milestone(r.cur) && r.cur >= r.best { ", your longest yet" } else { "" }
+    a.tell("${if on { "Done" } else { "Not done" }}$when. ${r.cur} in a row$more", true)
+    a.habits.of = if on && day == today { a.name(p) } else { "" }
+    a.habits.from = JUST_TICKED
+}
+
+/// The keys of the list go to a habit's row.
+fn App.choose_habit(mut a: App, p: u32) {
+    if a.screen != .Habits { return }
+    a.habits.on = a.name(p)
+    if a.focus_kind() != .Some(RowKind.Habit) { return }
+    if a.focus.take() is .Some(f) { f.part = "row"; if f.row.take() is .Some(k) { k.page = p; f.row = .Some(move k) }; a.focus = .Some(move f) }
+}
+
+/// Makes a change to a habit's page that needs its fields defined, as one step of undo.
+fn App.change_habit_page(mut a: App, p: u32, run: |mut grove.core.Doc, mut grove.core.Defs| -> str) -> bool {
+    let defs = a.g.habit_defs()
+    a.change_quiet(p, { mut d => run(mut d, mut defs) })
+}
+
+/// What the lines of a habit's menu do, by name.
+fn App.do_habit(mut a: App, p: u32, what: str) {
+    a.menu = .None
+    let today = a.today_n()
+    let format = a.g.format.clone()
+    let .Some((h, r)) = a.habit_at(p) else { return }
+    a.choose_habit(p)
+    match what {
+        "edit" => a.open_habit_card(.Some(p))
+        "yes" => a.tick_habit(p, today - 1, !h.has(today - 1))
+        "rest" => a.rest_habit(p, today)
+        "pause" => {
+            if group_of(h, r) == .Paused {
+                if a.change_habit_page(p, { mut d, mut defs => try { d.resume_habit(today, format, mut defs)?; "" } catch { e => e.message.clone() } }) { a.tell("Resumed. Your run goes on", true) }
+            } else if a.change_habit_page(p, { mut d, mut defs => try { d.stop_habit("Paused", today, format, mut defs)?; "" } catch { e => e.message.clone() } }) { a.habits.open = true; a.tell("Paused. Your run is kept", true) }
+        }
+        "retire" => {
+            if group_of(h, r) == .Retired {
+                if a.change_habit_page(p, { mut d, mut defs => try { d.resume_habit(today, format, mut defs)?; "" } catch { e => e.message.clone() } }) { a.tell("Started again", true) }
+            } else if a.change_habit_page(p, { mut d, mut defs => try { d.stop_habit("Retired", today, format, mut defs)?; "" } catch { e => e.message.clone() } }) { a.habits.open = true; a.tell("Retired. Its days are kept", true) }
+        }
+        "delete" => {
+            let name = a.name(p)
+            let retired = group_of(h, r) == .Retired
+            let days = if r.total > 0 { "its ${plural(r.total, "day")} and " } else { "" }
+            a.ask("Delete “$name”?", "Its page goes to Trash with ${days}its notes. You can put it back from there.${if retired { "" } else { " To stop and keep it here, retire it." }}", "Delete", Act.Do { effect: Effect.TrashPage { name } }, 0)
+            if a.asking.take() is .Some(q) { q.red = true; if !retired { q.other = "Retire"; q.other_act = Act.HabitDo { page: p, what: "retire" } }; a.asking = .Some(move q) }
+        }
+        _ => {}
+    }
+    a.stale = true
+}
+
+fn App.rest_habit(mut a: App, p: u32, day: i64) {
+    let .Some((h, _)) = a.habit_at(p) else { return }
+    let on = h.off_at(day) != .Some(true)
+    if !a.change_quiet(p, { mut d => try { d.set_rest_day(day, on)?; "" } catch { e => e.message.clone() } }) { return }
+    a.tell(if on { "Rest day. Your run is safe" } else { "No longer a rest day" }, true)
+}
+
+/// A habit's menu, from its row or its page (`own`, which has what is for every page beside it).
+fn App.habit_items(mut a: App, p: u32, own: bool) -> Vec<MenuItem> {
+    let .Some((h, r)) = a.habit_at(p) else { return [] }
+    let y = r.today - 1
+    let g = group_of(h, r)
+    let out: Vec<MenuItem> = []
+    if !own { out.push(MenuItem { label: "Open page", icon: "file-text", detail: "↩", act: Act.OpenPage { name: a.name(p) } }) }
+    out.push(MenuItem { label: "Change habit…", icon: "pencil", detail: if own { "" } else { "E" }, act: Act.HabitDo { page: p, what: "edit" } })
+    out.push(MenuItem { label: if h.has(y) { "Clear yesterday" } else { "I did it yesterday" }, icon: "check", detail: if own { "" } else { "Y" }, act: Act.HabitDo { page: p, what: "yes" } })
+    if g == .Today || g == .Free { out.push(MenuItem { label: if h.off_at(r.today) == .Some(true) { "End the rest day" } else { "Rest today" }, icon: "tag:moon", detail: if own { "" } else { "R" }, act: Act.HabitDo { page: p, what: "rest" } }) }
+    if g != .Retired { out.push(MenuItem { label: if g == .Paused { "Resume" } else { "Pause" }, icon: "calendar-minus", detail: if own { "" } else { "P" }, rule: true, act: Act.HabitDo { page: p, what: "pause" } }) }
+    out.push(MenuItem { label: if g == .Retired { "Start again" } else { "Retire" }, icon: "tag:archive", rule: g == .Retired, act: Act.HabitDo { page: p, what: "retire" } })
+    if !own { out.push(MenuItem { label: "Delete…", icon: "trash-2", danger: true, act: Act.HabitDo { page: p, what: "delete" } }) }
+    out
+}
+
+/// What can be done to one day of the month.
+fn App.habit_day_items(mut a: App, p: u32, day: i64) -> Vec<MenuItem> {
+    let .Some((h, r)) = a.habit_at(p) else { return [] }
+    if day > r.today { return [] }
+    let out: Vec<MenuItem> = [MenuItem { label: if h.has(day) { "Not done" } else { "Done" }, icon: "check", act: Act.HabitDay { page: p, day, on: !h.has(day) } }]
+    if !h.has(day) && h.off_at(day) != .Some(false) { out.push(MenuItem { label: if h.off_at(day) == .Some(true) { "End the rest day" } else { "Rest day" }, icon: "tag:moon", act: Act.HabitRest { page: p, day } }) }
+    out
+}
+
+// ---- the list
+
+fn App.list_habits(mut a: App, mut rows: Vec<Row>) {
+    a.read_habits()
+    let wide = a.habits_wide()
+    let (n, all) = a.habits_done()
+    rows.push(Row { kind: .HabitTitle, label: "Habits", detail: if all == 0 { "" } else if wide { "$n of $all done today" } else { "$n of $all" }, open: a.habits.list.len() > 0 })
+    let unread: u64 = 0
+    for p in a.g.pages { if p.unread { unread += 1 } }
+    if unread > 0 { rows.push(Row { kind: .Note, label: if unread == 1 { "1 page could not be read, so it is not listed if it is a habit." } else { "$unread pages could not be read, so they are not listed if they are habits." } }) }
+    if a.habits.list.len() == 0 { rows.push(Row { kind: .HabitNone, label: "Start with one small habit", detail: "Tick it each day and the thread grows." }); return }
+    let today = a.today_n()
+    let (_, m, d) = day_parts(a.today)
+    rows.push(Row { kind: .HabitHead, label: "Today", detail: full_day(today), names: ["${WEEKDAYS[grove.core.week_day(today)][..3]}, ${MONTHS[m - 1][..3]} $d", "${MONTHS[m - 1][..3]} $d"] })
+    a.habit_rows(.Today, mut rows)
+    if all == 0 { rows.push(Row { kind: .HabitNote, label: "Nothing planned today." }) }
+    else if n == all { rows.push(Row { kind: .HabitNote, label: if all > 1 { "All done for today." } else { "Done for today." } }) }
+    let free = a.habits_in(.Free).len()
+    if free > 0 { rows.push(Row { kind: .HabitSub, label: "Not today" }); a.habit_rows(.Free, mut rows) }
+    let (paused, retired) = (a.habits_in(.Paused).len(), a.habits_in(.Retired).len())
+    if paused + retired > 0 {
+        // With nothing else there, they are not hidden behind a fold.
+        let open = a.habits.open || all + free == 0
+        rows.push(Row { kind: .HabitFold, label: with_dot(if paused > 0 { "$paused paused" } else { "" }, if retired > 0 { "$retired retired" } else { "" }), open, act: Act.Toggle { what: "stopped habits" } })
+        if open { a.habit_rows(.Paused, mut rows); a.habit_rows(.Retired, mut rows) }
+    }
+    let any = false
+    for p in a.habits.list { if a.habits.pages[p.to_u64()].run.total > 0 { any = true } }
+    if any { rows.push(Row { kind: .HabitKey }) }
+    a.keep_habit_on(rows)
+}
+
+fn App.habit_rows(mut a: App, g: HabitGroup, mut rows: Vec<Row>) {
+    for p in a.habits_in(g) { rows.push(Row { kind: .Habit, page: p, label: a.name(p), edge: if g == .Today { 1u8 } else { 0u8 }, act: Act.OpenPage { name: a.name(p) } }) }
+}
+
+/// The chosen habit keeps the keys wherever it is now; when it is gone, the one in its place has them.
+fn App.keep_habit_on(mut a: App, rows: Vec<Row>) {
+    if a.habits.on.len() == 0 { return }
+    let all = [r.label.clone() for r in rows if r.kind == .Habit]
+    if all.len() == 0 { a.habits.on = ""; return }
+    for i in 0..all.len() { if grove.core.same_name(all[i], a.habits.on) { a.habits.nth = i; return } }
+    a.habits.nth = std.num.min(a.habits.nth, all.len() - 1)
+    a.habits.on = all[a.habits.nth].clone()
+}
+
+/// The row of the chosen habit.
+fn App.habit_row(a: App) -> Option<u64> {
+    if a.habits.on.len() == 0 { return .None }
+    for i in 0..a.rows.len() { if a.rows[i].kind == .Habit && grove.core.same_name(a.rows[i].label, a.habits.on) { return .Some(i) } }
+    .None
+}
+
+/// The keys of the list: up and down choose, Space ticks, Enter opens the page and with ⇧ beside
+/// the list, and a letter for each line of a habit's menu.
+fn App.habit_key(mut a: App, k: Key) -> bool {
+    if a.screen != .Habits || k.cmd || k.opt || k.ctrl || k.shift && k.name != "Enter" { return false }
+    if k.name == "N" { a.open_habit_card(.None); return true }
+    a.layout()
+    let now = a.habit_row()
+    match k.name {
+        "Up" | "Down" | "Home" | "End" => {
+            let all = [i for i in 0..a.rows.len() if a.rows[i].kind == .Habit]
+            if all.len() == 0 { return true }
+            let at: u64 = 0
+            if now is .Some(i) { for n in 0..all.len() { if all[n] == i { at = n } } }
+            a.go_row(all[match k.name {
+                "Home" => 0
+                "End" => all.len() - 1
+                "Up" => if at > 0 { at - 1 } else { 0 }
+                _ => if now is .None { 0 } else { std.num.min(at + 1, all.len() - 1) }
+            }])
+            a.ring = true
+        }
+        "Space" => { let .Some(i) = now else { return false }; a.tick_today(a.rows[i].page) }
+        "Enter" => { let .Some(i) = now else { return false }; let act = a.rows[i].act.clone(); a.act(if k.shift { beside_of(act) } else { act }) }
+        "E" | "Y" | "R" | "P" => {
+            let .Some(i) = now else { return false }
+            let what = match k.name { "E" => "edit", "Y" => "yes", "R" => "rest", _ => "pause" }
+            // Only what its menu has.
+            let p = a.rows[i].page
+            for x in a.habit_items(p, false) { if x.act is .HabitDo { what: w, .. } { if w == what { a.do_habit(p, what); return true } } }
+        }
+        _ => return false
+    }
+    true
+}
+
+fn App.tick_today(mut a: App, p: u32) { let .Some((h, r)) = a.habit_at(p) else { return }; a.tick_habit(p, r.today, !h.has(r.today)) }
+
+/// How far today's tick of a habit has come, in milliseconds: past its end but for a moment.
+fn App.habit_age(a: App, p: u32) -> i64 {
+    if a.set.no_motion || a.habits.of.len() == 0 || !grove.core.same_name(a.habits.of, a.g.pages[p.to_u64()].name) { return STAYS }
+    if a.habits.from == JUST_TICKED { 0 } else if a.now < a.habits.from { STAYS } else { a.now - a.habits.from }
+}
+
+fn App.habit_ticking(a: App) -> bool {
+    a.habits.of.len() > 0 && !a.set.no_motion && (a.habits.from == JUST_TICKED || a.now >= a.habits.from && a.now - a.habits.from < MILE_TICK + 60)
+}
+
+/// A letter typed with nothing being written, where it is a key of the list.
+fn App.habit_letter(mut a: App, t: str) -> bool {
+    if a.screen != .Habits { return false }
+    let k = caps(t)
+    if k == "N" { return a.habit_key(Key { name: k }) }
+    if !(k == "E" || k == "Y" || k == "R" || k == "P") || !(a.focus is .None || a.focus_kind() == .Some(RowKind.Habit)) { return false }
+    a.habit_key(Key { name: k })
+}
