@@ -98,6 +98,12 @@ test "a task that goes out of sight leaves the list where it is, and a notice ta
         assert h.press("Undo")
         assert h.file("pages/P.md") == file && h.top_of("task 59") == over && h.top_of("task 60") == near && h.top_of("task 61") == next
         assert h.a.notice.len() == 0 && h.a.undo.len() == 0 && h.a.redo.len() == 1
+        // The keys are on the task again, and not on the notice that has gone.
+        assert h.chosen_task() == "task 60"
+        assert if h.a.focus is .Some(f) { f.zone == .Note } else { false }
+        h.type("d")
+        assert h.a.menu is .Some(_)
+        h.key("Escape")
         // To one below, and back by key.
         assert h.pick_day("task 60", "Dec 31, 2026") && h.top_of("task 59") == over && h.a.notice == "Moved to December 31"
         h.key("Cmd+z")

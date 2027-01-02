@@ -1129,6 +1129,13 @@ fn App.settle_focus(mut a: App) {
     } else if a.holds() { a.arrived = false }
     let .Some(f) = a.focus.clone() else { return }
     if a.on_zone(.Notice) && a.ring_shown() && a.notice.len() > 0 && a.notice_until != STAYS { a.notice_until = std.num.max(a.notice_until, a.now + 1000) }
+    // A notice pressed with the pointer and gone gives the keys back to what had them.
+    if f.zone == .Notice && !a.ring && !a.holds() {
+        let there = false
+        for s in a.segs() { if s == f.seg() { there = true } }
+        if !there { a.focus = a.before_notice.clone() }
+        return
+    }
     if a.holds() || !a.ring { return }
     if f.row is .None {
         // An area that has gone gives the focus to what took its place.

@@ -21,6 +21,10 @@ All notable changes to Grove are recorded here. The format follows
   Tab comes back to it.
 - Going back to Find or Replace with Tab or a click shows the words that are in
   it, not an empty line.
+- Taking the tick off a task that was Doing, Now, Later or Waiting makes it that
+  again, where it used to become To do.
+- After Undo in a notice is pressed with the pointer, the keys go back to what
+  they were on, such as the task in Open tasks.
 - "Click to start writing" comes back when a page is down to one empty block
   again, and goes when it is not.
 - When another program changes a page with several lines that read the same while

@@ -109,7 +109,7 @@ python3 tests/use.py              # if a person can see or press what you change
 1. Set the version in `app/settings_view.blood`, `cli/package.blood` and
    `core/package.blood`, and head `CHANGELOG.md` with it.
 2. `python3 scripts/laws.py --long`: twelve times the cases of `check.sh`, and
-   other ones each time. A version is not released while a law is broken.
+   other ones each time, as in every review (`FACTORY.md`). A version is not released while a law is broken.
 3. `python3 packaging/package.py --out build`, then
    `python3 tests/update.py build`.
 4. `python3 tests/use.py --app build/Twig.app/Contents/MacOS/Twig`: the app as

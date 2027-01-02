@@ -318,14 +318,11 @@ fn tick_and_untick(mut c: Case) -> str needs { World, std.sys.Env.TestControl, s
         let back = if how == 2 && chore.repeat.len() > 0 { h.press("Undo") } else { h.press_box(r, how) }
         if !back { wrong = "$word cannot be unticked"; break }
         let _ = h.save_now()
-        // The exception in LAWS.md: one that was Doing, Now, Later or Waiting is To do then.
-        let want = was
-        if chore.repeat.len() == 0 { for i in 0..want.len() { let (rel, text) = want[i].clone(); let lines = std.text.split(text, "\n"); for k in 0..lines.len() { if own_word(lines[k]) == word { lines[k] = lines[k].replace("- ${chore.marker} ", "- TODO ") } }; want[i] = (rel, std.text.join(lines, "\n")) } }
-        wrong = files_differ(want, all_files(h.dir))
+        wrong = files_differ(was, all_files(h.dir))
         h.a.run("journals")
         h.a.run("tasks")
         h.settle_down()
-        if wrong.len() == 0 && (chore.marker == "TODO" || chore.repeat.len() > 0) { wrong = pictures_differ(drawn, h.picture()) }
+        if wrong.len() == 0 { wrong = pictures_differ(drawn, h.picture()) }
     }
     clear_folder(home)
     wrong

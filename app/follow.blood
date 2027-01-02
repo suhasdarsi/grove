@@ -118,6 +118,7 @@ pub struct Held {
     last: Option<(u32, BlockMark)> = .None
     /// The tasks changed in the list of open tasks, and the one chosen there and its place.
     ticked: Vec<(Kept, BlockMark)> = []
+    begun: Vec<(Begun, BlockMark)> = []
     visit: u64 = 0
     task: Option<(u32, Option<BlockMark>, u64)> = .None
 }
@@ -149,6 +150,7 @@ fn App.hold(mut a: App) -> Held {
     if a.focus is .Some(f) { if a.focus_block(f) is .Some(b) { let (p, id) = b; h.ringed = .Some((p, block_mark(a.doc(p), id))) } }
     if a.last_block is .Some(b) { let (p, id) = b; if a.has_block(p, id) { h.last = .Some((p, block_mark(a.doc(p), id))) } }
     for t in a.ticked { if a.has_block(t.page, t.block) { h.ticked.push((t.clone(), block_mark(a.doc(t.page), t.block))) } }
+    for t in a.begun { if a.has_block(t.page, t.block) { h.begun.push((t.clone(), block_mark(a.doc(t.page), t.block))) } }
     if a.task_on is .Some(t) { let mark: Option<BlockMark> = if a.has_block(t.page, t.block) { Option.Some(block_mark(a.doc(t.page), t.block)) } else { .None }; h.task = .Some((t.page, mark, t.nth)) }
     if a.typing.clone() is .Some(t) {
         let block = match t.what { .BlockField { block, .. } => block, .BlockProp { block, .. } => block, _ => NONE }
@@ -227,6 +229,8 @@ fn App.find_held(mut a: App, h: Held) {
     a.visit = h.visit
     a.ticked = []
     for t in h.ticked { let (k, mark) = t; if mark.listed(a.doc(k.page)) is .Some(b) { a.ticked.push(k.at_block(b)) } }
+    a.begun = []
+    for t in h.begun { let (k, mark) = t; if mark.listed(a.doc(k.page)) is .Some(b) { a.begun.push(Begun { block: b, ..k.clone() }) } }
     if h.task is .Some(t) { let (p, mark, nth) = t; let b: Option<u32> = if mark is .Some(m) { m.listed(a.doc(p)) } else { .None }; a.task_on = .Some(TaskAt { page: p, block: b ?? NONE, nth }) }
     a.find_typed(h)
     a.field_at = .None

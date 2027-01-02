@@ -280,6 +280,8 @@ pub struct App {
     /// What is drawn of each task of the list, by its row's `at`.
     task_lines: Vec<TaskLine> = []
     ticked: Vec<Kept> = []
+    /// What a task ticked here was, where that is not To do: its file no longer says.
+    begun: Vec<Begun> = []
     /// Counts the times those were let go, as they are when the list is left.
     visit: u64 = 1
     /// The list while a task goes to its new day.
@@ -1069,13 +1071,17 @@ fn App.put_back(mut a: App, move s: Step) -> grove.core.Doc {
     if a.files[page.to_u64()].read != s.read {
         for t in a.ticked { if t.page == page && a.has_block(page, t.block) { marks.push((t.block, block_mark(a.doc(page), t.block))) } }
         if a.task_on is .Some(t) { if t.page == page && a.has_block(page, t.block) { marks.push((t.block, block_mark(a.doc(page), t.block))) } }
+        for t in a.begun { if t.page == page && a.has_block(page, t.block) { marks.push((t.block, block_mark(a.doc(page), t.block))) } }
     } else { return a.put_doc(move s) }
     let was = a.put_doc(move s)
     let ticked: Vec<Kept> = []
     for t in a.ticked { let now = if t.page == page { marked_now(marks, a.doc(page), t.block) } else { t.block }; if now != NONE { ticked.push(t.at_block(now)) } }
     let on = a.task_on
     if on is .Some(t) { if t.page == page { on = .Some(TaskAt { block: marked_now(marks, a.doc(page), t.block), ..t }) } }
+    let begun: Vec<Begun> = []
+    for t in a.begun { let now = if t.page == page { marked_now(marks, a.doc(page), t.block) } else { t.block }; if now != NONE { begun.push(Begun { block: now, ..t.clone() }) } }
     a.ticked = move ticked
+    a.begun = move begun
     a.task_on = on
     was
 }

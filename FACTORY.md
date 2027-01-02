@@ -22,7 +22,8 @@ Everything stays on this machine: nothing is pushed, and no PR is opened.
 6. **Review.** A new reviewer: [PERSON_NAME] for core, disk, parsing, sync or anything that writes notes; [PERSON_NAME] otherwise.
    It labels findings Important or Nit. The same builder fixes Important ones. At most 3 rounds;
    re-reviews read only the new diff. The reviewer uses the change in the running app again, looking for what the
-   scenes do not try.
+   scenes do not try. It also runs the longer search of the laws, `python3 scripts/laws.py --long` (about four
+   minutes, other cases each time), in every review and not only before a release. A broken law is Important.
 7. **Hand over.** Commit on the task branch. Report the branch, what changed, how it was checked and the Nits
    left. Stop there. The owner asks for the merge into local `main`.
 

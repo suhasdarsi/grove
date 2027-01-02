@@ -388,6 +388,20 @@ def repeat(t):
     changed(t, "undoing it all", LISTED, GARDEN)
 
 
+BEGUN = {"pages/Shed.md": "- DOING Paint door\n- WAITING New hinges\n- LATER Fix roof\n- NOW Sweep floor\n"}
+
+
+def begun(t):
+    t.go("Open tasks")
+    was = t.file("pages/Shed.md")
+    for m, words in (("DOING", "Paint door"), ("WAITING", "New hinges"), ("LATER", "Fix roof"), ("NOW", "Sweep floor")):
+        at = t.row(words)
+        t.press(at.x + BOX + 8, at.y + 20)
+        t.same(f"the file after ticking {words}", lambda: t.file("pages/Shed.md"), was.replace(f"{m} {words}", f"DONE {words}"))
+        t.press(at.x + BOX + 8, at.y + 20)
+        t.same(f"the file after taking the tick off {words}", lambda: t.file("pages/Shed.md"), was)
+
+
 LONG = {"pages/Long.md": "".join(task(f"Job {i:03}", i // 3) for i in range(120))}
 
 
@@ -407,6 +421,11 @@ def out_of_sight(t):
         t.until(lambda: t.file("pages/Long.md") != was, "the file is changed")
         if to == "Today":
             t.press_named("Undo")
+            # The keys are on the task again, not on the notice that went.
+            t.until(lambda: not t.sees("Moved to"), "the notice goes")
+            t.key("d")
+            t.calendar(f"D on {one}")
+            t.key("Escape")
         else:
             t.key("Cmd+z")
         t.same("the file after undoing", lambda: t.file("pages/Long.md"), was)
@@ -527,6 +546,7 @@ SCENES = [
     ("the date pressed", press_the_date, NOTES, {}),
     ("near misses", near_misses, NOTES, {}),
     ("a tick", tick, NOTES, {}),
+    ("a tick taken off a task begun", begun, BEGUN, {}),
     ("a repeat", repeat, NOTES, {}),
     ("out of sight", out_of_sight, LONG, {}),
     ("the narrowest window", narrow, NOTES, {"size": "640x400"}),
