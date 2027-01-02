@@ -63,6 +63,7 @@ fn App.typed_line(a: App) -> Option<Input> {
 
 fn App.edit_item_on(mut a: App, id: str) -> bool {
     let line = a.typed_line()
+    if a.habits.card is .Some(_) && line is .None { return false }
     let text: Option<Input> = if line is .Some(_) { line.clone() } else if a.edit is .Some(e) { .Some(e.input.clone()) } else { .None }
     match id {
         "undo" => line is .None && (a.undo.len() > 0 || a.gone_habit() || a.undoable_rename is .Some(_))

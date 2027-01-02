@@ -462,14 +462,18 @@ test "undo takes back a habit just made only in its turn" {
     provide { World } { provide { std.sys.Env.Test } {
         let home = made_home()?
         let h = at_habits(home, some_habits())?
-        // Ticked, then the tick goes first, then the habit.
+        // Ticked, then the tick goes first, then the habit, then what was done before it was made.
+        h.a.choose_habit(h.a.page_named("Read"))
+        h.type(" ")
         h.make("Stretch")
         h.type(" ")
         h.key("Cmd+z")
         assert h.file("pages/Stretch.md") == "#Habit\nRepeat: every day\n\n"
         assert h.a.edit_item_on("undo")
         h.key("Cmd+z")
-        assert !h.there("pages/Stretch.md")
+        assert !h.there("pages/Stretch.md") && h.file("pages/Read.md") != READ
+        h.key("Cmd+z")
+        assert !h.there("pages/Stretch.md") && h.file("pages/Read.md") == READ
         // Another one renamed after it: undo gives that its name back.
         h.make("Stretch")
         h.type(" ")
@@ -533,7 +537,11 @@ test "the menu bar waits for the card, and the history keeps its place under the
         h.a.choose_in_bar("search")
         assert h.a.menu is .None && h.a.habits.card is .Some(_)
         for s in h.a.bar_state(false) { if s.id == "search" || s.id == "newPage" { assert !s.on } }
-        h.type("etch")
+        h.key("Tab")
+        assert !h.a.edit_item_on("selectAll")
+        h.key("Shift+Tab")
+        h.key("Cmd+a")
+        h.type("Stretch")
         h.key("Enter")
         // A note that says History is a note while it is written.
         h.page("Stretch")

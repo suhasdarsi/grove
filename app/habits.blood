@@ -33,6 +33,8 @@ pub struct HabitState {
     on_card: bool = false
     /// A habit was just deleted here, and nothing was changed since.
     just_gone: bool = false
+    /// The page going to Trash is a habit whose making is undone.
+    unmade: bool = false
 }
 
 /// What stays when the notes are read anew: all but what was worked out of them.

@@ -480,9 +480,9 @@ priv fn merge_habit(move was: Doc, move mine: Doc, move now: Doc) -> Merged fail
     let before = days_of(was)
     let there = days_of(now)
     let own = days_of(mine)
-    // A page with no History took a day off only where that was its last: one cut short, or emptied
-    // by another program, says nothing of the days.
-    let emptied = now.history() is .None && before.len() > 1
+    // A page with nothing under History took a day off only where that was its last: one cut short,
+    // or emptied by another program, says nothing of the days.
+    let emptied = before.len() > 1 && (if now.history() is .Some(h) { now.children(h).len() == 0 } else { true })
     if emptied { whole = false }
     let gone = [n for n in before if !there.contains(n) && !emptied || !own.contains(n)]
     // Their days and words go on our months first.

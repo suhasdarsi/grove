@@ -430,7 +430,7 @@ test "what is written under a month, or marked on it, is merged beside its days"
 
 test "a page cut short or emptied elsewhere takes no days off" {
     let (b, o) = (lined("2026-12: 1, 2"), lined("2026-12: 1, 2, 3"))
-    for t in ["", "#Habit\nRepeat: every day\n", with_lines([])] {
+    for t in ["", "#Habit\nRepeat: every day\n", with_lines([]), "#Habit\nRepeat: every day\n\n- History\n"] {
         let (got, whole) = merged(b, o, t)
         assert "$t: ${got.contains("\t- 2026-12: 1, 2, 3\n")} $whole" == "$t: true false"
     }

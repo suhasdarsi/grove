@@ -254,6 +254,7 @@ fn App.gone_habit(a: App) -> bool { a.screen == .Habits && a.trashed is .Some(_)
 /// Undo of making a habit: its page goes to Trash, seen in the list.
 fn App.unmake_habit(mut a: App, p: u32) {
     if a.screen != .Habits { a.go(.Habits) }
+    a.habits.unmade = true
     a.todo.push(.TrashPage { name: a.name(p) })
 }
 
