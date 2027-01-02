@@ -13,6 +13,7 @@ python3 gen.py --check
 for p in core cli app; do blood check "grove.$p"; done
 # The laws first: each in LAWS.md has a check, and none is broken. They are not run again with the rest.
 python3 scripts/laws.py
-for p in core cli; do blood test "grove.$p"; done
-blood test grove.app --skip-tag law
+# A package's tests are all that reach it, the app's too, so the laws are left out of each.
+# A few take 20 s alone, and longer beside the others.
+for p in core cli app; do blood test "grove.$p" --skip-tag law --timeout 120; done
 python3 verify/run.py
